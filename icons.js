@@ -24,9 +24,17 @@ const lucideIcons = {
   "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
 };
 
-// <svg> markup for a Lucide icon, sized by CSS (.icon is 1em square).
+// The few icons Lucide has no match for, drawn in its style (24px grid, 2px
+// round strokes) for the Mocha theme. "bear" is Lucide's panda head and ears
+// with dot eyes, a muzzle and a nose in place of the eye patches. The classed
+// parts let a filled (favorited) bear keep a light face.
+const customIcons = {
+  "bear": '<path d="M2 14.5C2 19.47 6.48 22 12 22s10-2.53 10-7.5a10 10 0 0 0-1.3-4.83 4.5 4.5 0 1 0-7.05-5.5 8 8 0 0 0-3.3 0 4.5 4.5 0 1 0-7.04 5.5A10 10 0 0 0 2 14.5"/><path d="M17.902 6.599a8 8 0 0 0-.5-.5"/><path d="M6.099 6.599a8 8 0 0 1 .5-.5"/><circle class="bear-eye" cx="8.3" cy="13" r="1.2" fill="currentColor" stroke="none"/><circle class="bear-eye" cx="15.7" cy="13" r="1.2" fill="currentColor" stroke="none"/><ellipse class="bear-muzzle" cx="12" cy="17.6" rx="3.4" ry="2.6" fill="none" stroke-width="1.5"/><ellipse cx="12" cy="16.9" rx="1.2" ry="0.85" fill="currentColor" stroke="none"/>'
+};
+
+// <svg> markup for an icon, sized by CSS (.icon is 1em square).
 function icon(name, className = "") {
-  const inner = lucideIcons[name];
+  const inner = lucideIcons[name] || customIcons[name];
   if (!inner) return "";
   return `<svg class="icon icon-${name}${className ? ` ${className}` : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${inner}</svg>`;
 }

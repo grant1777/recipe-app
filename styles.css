@@ -2553,6 +2553,55 @@ body.hide-nutrition .nutrition-only {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
 
+.macro-gaps .macro-row {
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+
+.macro-gaps .macro-chip {
+  padding: 8px 10px;
+}
+
+.macro-gap-recipes {
+  display: grid;
+  gap: 8px;
+}
+
+.macro-gap-recipe {
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  gap: 2px 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.macro-gap-recipe:hover {
+  border-color: var(--pink);
+}
+
+.macro-gap-recipe-name {
+  font-weight: 700;
+}
+
+.macro-gap-recipe-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+  grid-column: 1;
+}
+
+.macro-gap-recipe .icon {
+  color: var(--muted);
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
 .macro-progress {
   background: var(--card);
   border: 1px solid var(--line);
@@ -3982,6 +4031,37 @@ body.hide-nutrition .nutrition-only {
   --pink-dash: #c3b2ee;
 }
 
+/* Mocha: a little bear café. Latte and cocoa surfaces with strawberry-milk
+   pinks, and little bear faces across the page (see the end of this file).
+   Unlike the other themes it recolours the neutrals too, so dark mode has its
+   own block. */
+:root[data-color-theme="mocha"] {
+  --ink: #4a2f24;
+  --ink-soft: #6b4a3a;
+  --muted: #84655a;
+  --faint: #a88d7e;
+  --line: #ecdcd0;
+  --line-strong: #dfc6b4;
+  --surface: #faf3ec;
+  --surface-glass: rgba(250, 243, 236, 0.96);
+  --card: #fffaf6;
+  --panel: #f3e4d7;
+  --panel-soft: #f7ebe1;
+  --pink: #f4bfc8;
+  --pink-hover: #eeaab6;
+  --pink-soft: #fbe3e6;
+  --pink-ink: #5c2a2f;
+  --pink-ring: #e48f9f;
+  --pink-dash: #e6a7b2;
+  --accent: #8a5434;
+  --accent-dark: #6e4128;
+  --lilac: #e9d3c4;
+  --butter: #ecd3bd;
+  --butter-light: #f6e6d8;
+  --check-border: #cfae98;
+  --shadow-card: 0 1px 3px rgba(74, 47, 36, 0.07), 0 16px 48px rgba(74, 47, 36, 0.09);
+}
+
 :root[data-theme-mode="dark"] {
   color-scheme: dark;
   --ink: #efeaf8;
@@ -4039,6 +4119,49 @@ body.hide-nutrition .nutrition-only {
     --danger-soft: #45252e;
     --danger-ink: #f2a3b0;
     --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 16px 48px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* Mocha after dark: cocoa instead of the plum the other themes share. */
+:root[data-color-theme="mocha"][data-theme-mode="dark"] {
+  --ink: #f5e9e1;
+  --ink-soft: #dcc8bb;
+  --muted: #b49c8d;
+  --faint: #957e70;
+  --line: #45342c;
+  --line-strong: #5a463b;
+  --surface: #211813;
+  --surface-glass: rgba(33, 24, 19, 0.96);
+  --card: #2c211b;
+  --panel: #3a2c24;
+  --panel-soft: #31251f;
+  --pink-soft: color-mix(in srgb, var(--pink) 18%, #211813);
+  --pink-dash: color-mix(in srgb, var(--pink) 45%, #211813);
+  --lilac: #4a372d;
+  --butter: #3d2e24;
+  --butter-light: #33271f;
+  --check-border: #7a6153;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-color-theme="mocha"][data-theme-mode="system"] {
+    --ink: #f5e9e1;
+    --ink-soft: #dcc8bb;
+    --muted: #b49c8d;
+    --faint: #957e70;
+    --line: #45342c;
+    --line-strong: #5a463b;
+    --surface: #211813;
+    --surface-glass: rgba(33, 24, 19, 0.96);
+    --card: #2c211b;
+    --panel: #3a2c24;
+    --panel-soft: #31251f;
+    --pink-soft: color-mix(in srgb, var(--pink) 18%, #211813);
+    --pink-dash: color-mix(in srgb, var(--pink) 45%, #211813);
+    --lilac: #4a372d;
+    --butter: #3d2e24;
+    --butter-light: #33271f;
+    --check-border: #7a6153;
   }
 }
 
@@ -5124,6 +5247,30 @@ input[type="checkbox"] {
 
 .recipe-catalogue-card:focus-visible {
   outline: none;
+}
+
+.recipe-catalogue-visual {
+  position: relative;
+}
+
+/* How often the recipe is planned this month, in the photo's bottom corner. */
+.recipe-plan-count {
+  align-items: center;
+  background: var(--pink);
+  border-radius: 999px;
+  bottom: 8px;
+  box-shadow: 0 2px 8px rgba(45, 40, 64, 0.18);
+  color: var(--pink-ink);
+  display: inline-flex;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 700;
+  height: 24px;
+  justify-content: center;
+  min-width: 24px;
+  padding: 0 7px;
+  position: absolute;
+  right: 8px;
 }
 
 .recipe-catalogue-card .recipe-unlinked-alert {
@@ -6562,6 +6709,11 @@ input[type="checkbox"] {
   background: linear-gradient(135deg, #d9ccf5 0 50%, #f6f3fc 50% 100%);
 }
 
+.theme-swatch[data-swatch="mocha"] .theme-swatch-dot {
+  background: linear-gradient(135deg, #f4bfc8 0 50%, #8a5434 50% 100%);
+  color: #fffaf6;
+}
+
 .theme-swatch:has(input:checked) .theme-swatch-dot {
   box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--pink-ring);
 }
@@ -6709,6 +6861,37 @@ input[type="checkbox"] {
 .settings-danger-zone .profile-hint {
   font-size: 0.84rem;
   margin: 2px 0 0;
+}
+
+.settings-export {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 20px;
+  justify-content: space-between;
+  padding: 16px 0 0;
+}
+
+.settings-export strong {
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.settings-export .profile-hint {
+  font-size: 0.84rem;
+  margin: 2px 0 0;
+}
+
+.settings-export-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.settings-export .secondary-button {
+  font-size: 0.875rem;
+  min-height: 0;
+  padding: 10px 20px;
 }
 
 .settings-danger-zone .danger-button {
@@ -7193,8 +7376,6 @@ input[type="checkbox"] {
 
 .phone-label,
 .day-today-prefix,
-.plan-coming-up,
-.plan-today-row,
 .day-badge-long,
 .recipe-tab-stock,
 .ingredient-stock-flag,
@@ -7443,8 +7624,7 @@ input[type="checkbox"] {
   }
 
   #planner-view .week-bar,
-  #planner-view .day-strip,
-  #week-grid .plan-head {
+  #planner-view .day-strip {
     display: none;
   }
 
@@ -7468,232 +7648,10 @@ input[type="checkbox"] {
     order: 1;
   }
 
-  #week-grid .day-column,
-  #week-grid[data-planner-mode="day"] .day-column {
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    display: block;
-    margin: 0;
-    padding: 0;
-  }
-
-  #week-grid .day-row-label,
-  #week-grid .day-date,
-  #week-grid .day-badge-short {
-    display: none;
-  }
-
-  #week-grid .day-badge-long,
-  #week-grid .day-today-prefix {
-    display: inline;
-  }
-
-  #week-grid .day-column-header {
-    align-items: baseline;
-    display: flex;
-    justify-content: space-between;
-    margin: 0 0 6px;
-    padding: 0;
-  }
-
-  #week-grid .day-column-title {
-    display: block;
-  }
-
-  #week-grid .day-column h3 {
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: 400;
-    line-height: 1.1;
-    margin: 0;
-  }
-
-  #week-grid .day-badge,
-  #week-grid .day-badge[data-complete="true"] {
-    background: transparent;
-    border: 0;
-    color: var(--muted);
-    font-size: 0.84rem;
-    font-weight: 500;
-    padding: 0;
-  }
-
-  #week-grid .day-column-slots {
-    display: grid;
-    gap: 14px;
-  }
-
-  #week-grid .meal-slot {
-    background: transparent;
-    border: 0;
-    padding: 0;
-  }
-
-  #week-grid .meal-slot-main {
-    align-items: center;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    box-shadow: none;
-    display: flex;
-    gap: 14px;
-    min-height: 0;
-    padding: 10px 14px 10px 10px;
-    position: relative;
-  }
-
-  #week-grid .meal-slot-thumb {
-    background: var(--photo-placeholder);
-    border: 0;
-    border-radius: 12px;
-    color: var(--accent);
-    flex: none;
-    font-size: 1.1rem;
-    height: 60px;
-    width: 60px;
-  }
-
-  #week-grid .meal-slot-thumb.has-photo {
-    background-position: center;
-    background-size: cover;
-  }
-
-  #week-grid .meal-slot-text {
-    display: grid;
-    flex: 1;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  #week-grid .meal-slot-label {
-    color: var(--muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  #week-grid .meal-slot-value {
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-size: 1.3rem;
-    font-weight: 400;
-    line-height: 1.15;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  #week-grid .meal-slot-meta {
-    color: var(--muted);
-    font-size: 0.84rem;
-  }
-
-  #week-grid .meal-slot-chevron {
-    color: var(--muted);
-    display: block;
-    font-size: 0;
-  }
-
-  #week-grid .meal-slot-chevron::after {
-    content: "• • •";
-    font-size: 0.5rem;
-    letter-spacing: 0.05em;
-  }
-
-  #week-grid .meal-slot[data-filled="false"] .meal-slot-main {
-    background: transparent;
-    border: 1.5px dashed var(--pink-dash);
-  }
-
-  #week-grid .meal-slot[data-filled="false"] .meal-slot-thumb {
-    background: transparent;
-    border: 1.5px dashed var(--pink-dash);
-    height: 52px;
-    width: 52px;
-  }
-
-  #week-grid .meal-slot[data-filled="false"] .meal-slot-value {
-    color: var(--accent);
-    font-family: var(--font-sans);
-    font-size: 1rem;
-    font-weight: 600;
-  }
-
-  #week-grid .plan-coming-up {
-    color: var(--ink);
-    display: block;
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-weight: 400;
-    margin: 32px 0 14px;
-  }
-
-  /* Today's card first, then the whole week as a compact table like desktop:
-     a day label and a Breakfast / Lunch / Dinner column of small photos. */
-  #week-grid .day-column[data-today="true"] {
-    order: 1;
-  }
-
-  #week-grid .plan-coming-up {
-    order: 2;
-  }
-
-  #week-grid .plan-head {
-    order: 3;
-  }
-
-  #week-grid .day-column:not([data-today="true"]),
-  #week-grid .plan-today-row {
-    order: 4;
-  }
-
-  #week-grid .plan-head,
-  #week-grid .day-column:not([data-today="true"]),
-  #week-grid .plan-today-row {
-    display: grid;
-    gap: 8px;
-    grid-template-columns: 38px repeat(3, minmax(0, 1fr));
-  }
-
-  /* Today's row in the table: a pink band that scrolls back up to its card. */
-  #week-grid .plan-today-row {
-    align-items: start;
-    background: var(--pink-soft);
-    border: 0;
-    border-radius: 14px;
-    color: inherit;
-    cursor: pointer;
-    font: inherit;
-    margin: 4px -8px;
-    padding: 10px 8px;
-    text-align: left;
-  }
-
-  #week-grid .plan-today-row .day-row-label {
-    display: grid;
-    gap: 2px;
-    padding-top: 2px;
-  }
-
-  #week-grid .plan-today-row .day-row-number,
-  #week-grid .plan-today-row .day-row-name {
-    color: var(--accent);
-  }
-
-  #week-grid .plan-today-cell {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  #week-grid .plan-today-cell[data-filled="false"] .meal-slot-value {
-    display: none;
-  }
-
+  /* The week as a photo gallery, one row a day: a date label, then a tile per
+     meal (tile styles are in "Planner gallery" at the end of this file). Today
+     is the same row on a pink band rather than its own card, so the week stays
+     short. */
   #week-grid .plan-head {
     border-bottom: 1.5px solid var(--ink);
     color: var(--muted);
@@ -7704,27 +7662,44 @@ input[type="checkbox"] {
     text-transform: uppercase;
   }
 
-  #week-grid .day-column:not([data-today="true"]) {
+  #week-grid .day-column,
+  #week-grid[data-planner-mode="day"] .day-column {
     align-items: start;
+    background: transparent;
+    border: 0;
     border-bottom: 1px solid var(--line);
-    padding: 10px 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 8px 0;
+  }
+
+  #week-grid .day-column[data-today="true"],
+  #week-grid[data-planner-mode="day"] .day-column[data-today="true"] {
+    background: var(--pink-soft);
+    border-bottom-color: transparent;
+    border-radius: 14px;
+    margin: 4px -8px;
+    padding: 8px;
   }
 
   #week-grid .day-column[data-past="true"] {
     opacity: 0.55;
   }
 
-  #week-grid .day-column:not([data-today="true"]) .day-column-header {
+  #week-grid .day-column-header {
     display: block;
     margin: 0;
+    padding: 0;
   }
 
-  #week-grid .day-column:not([data-today="true"]) .day-column-title,
-  #week-grid .day-column:not([data-today="true"]) .day-badge {
+  #week-grid .day-column-title,
+  #week-grid .day-badge,
+  #week-grid .day-date {
     display: none;
   }
 
-  #week-grid .day-column:not([data-today="true"]) .day-row-label {
+  #week-grid .day-row-label {
     display: grid;
     gap: 2px;
     padding-top: 2px;
@@ -7743,134 +7718,9 @@ input[type="checkbox"] {
     text-transform: uppercase;
   }
 
-  #week-grid .day-column:not([data-today="true"]) .day-column-slots {
-    display: contents;
-  }
-
-  #week-grid .day-column:not([data-today="true"]) .meal-slot {
-    gap: 4px;
-    min-width: 0;
-  }
-
-  #week-grid .day-column:not([data-today="true"]) .meal-slot-main,
-  #week-grid .day-column:not([data-today="true"]) .meal-slot[data-filled="false"] .meal-slot-main {
-    background: transparent;
-    border: 0;
-    border-radius: 10px;
-    display: grid;
-    gap: 4px;
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0;
-  }
-
-  #week-grid .day-column:not([data-today="true"]) .meal-slot-thumb,
-  #week-grid .plan-today-row .meal-slot-thumb {
-    aspect-ratio: 4 / 3;
-    border-radius: 10px;
-    display: flex;
-    font-size: 1rem;
-    height: auto;
-    width: 100%;
-  }
-
-  /* Empty cells read as buttons: a white tile, pink dashed edge and a bold "+". */
-  #week-grid .day-column:not([data-today="true"]) .meal-slot[data-filled="false"] .meal-slot-thumb,
-  #week-grid .plan-today-cell[data-filled="false"] .meal-slot-thumb {
-    background: var(--card);
-    border: 2px dashed var(--pink-dash);
+  #week-grid .day-column[data-today="true"] .day-row-number,
+  #week-grid .day-column[data-today="true"] .day-row-name {
     color: var(--accent);
-    font-size: 1.5rem;
-    font-weight: 500;
-  }
-
-  #week-grid .day-column:not([data-today="true"]) .meal-slot-value,
-  #week-grid .plan-today-row .meal-slot-value {
-    color: var(--ink);
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    display: -webkit-box;
-    font-family: var(--font-sans);
-    font-size: 0.78rem;
-    font-weight: 600;
-    -webkit-line-clamp: 2;
-    line-height: 1.2;
-    white-space: normal;
-  }
-
-  /* An empty cell is just its dashed "+" box; the column says which meal. */
-  #week-grid .day-column:not([data-today="true"]) .meal-slot-label,
-  #week-grid .day-column:not([data-today="true"]) .meal-slot-meta,
-  #week-grid .day-column:not([data-today="true"]) .meal-slot-chevron,
-  #week-grid .day-column:not([data-today="true"]) .meal-slot[data-filled="false"] .meal-slot-value {
-    display: none;
-  }
-
-  /* Once a takeout spot is named the cell already shows it, so the field steps
-     aside; it stays while empty to ask "Where from?". */
-  #week-grid .day-column:not([data-today="true"]) .takeout-name:not(:placeholder-shown) {
-    display: none;
-  }
-
-  #week-grid .day-column:not([data-today="true"]) .takeout-name {
-    font-size: 0.75rem;
-    min-height: 30px;
-    padding: 2px 6px;
-    width: 100%;
-  }
-
-  /* Today: one pink card with its meals sitting straight on it. */
-  #week-grid .day-column[data-today="true"],
-  #week-grid[data-planner-mode="day"] .day-column[data-today="true"] {
-    background: var(--pink-soft);
-    border: 0;
-    border-radius: 22px;
-    padding: 18px 16px 18px;
-  }
-
-  #week-grid .day-column[data-today="true"] .day-column-header {
-    margin-bottom: 16px;
-  }
-
-  #week-grid .day-column[data-today="true"] h3 {
-    color: var(--accent);
-  }
-
-  #week-grid .day-column[data-today="true"] .day-badge {
-    color: var(--accent);
-    font-weight: 600;
-  }
-
-  #week-grid .day-column[data-today="true"] .meal-slot-main,
-  #week-grid .day-column[data-today="true"] .meal-slot[data-filled="false"] .meal-slot-main {
-    background: transparent;
-    border: 0;
-    border-radius: 12px;
-    padding: 0;
-  }
-
-  #week-grid .day-column[data-today="true"] .meal-slot-thumb {
-    background: repeating-linear-gradient(135deg, var(--pink) 0 6px, var(--pink-soft) 6px 12px);
-    height: 52px;
-    width: 52px;
-  }
-
-  #week-grid .day-column[data-today="true"] .meal-slot[data-filled="false"] .meal-slot-thumb {
-    background: transparent;
-  }
-
-  #week-grid .day-column[data-today="true"] .meal-slot-label {
-    color: var(--accent);
-  }
-
-  #week-grid .day-column[data-today="true"] .meal-slot-value {
-    font-family: var(--font-sans);
-    font-size: 1rem;
-    font-weight: 600;
-  }
-
-  #week-grid .day-column[data-today="true"] .meal-slot-meta,
-  #week-grid .day-column[data-today="true"] .meal-slot-chevron {
-    display: none;
   }
 
   /* --- Recipes --- */
@@ -8714,6 +8564,7 @@ input[type="checkbox"] {
   }
 
   /* Leave household reads as a row; its button covers the whole row. */
+  #settings-view .settings-section > .settings-export,
   #settings-view .settings-section > .settings-danger-zone {
     border-top: 1px solid var(--line);
     display: flex;
@@ -8864,7 +8715,8 @@ input[type="checkbox"] {
   color: var(--accent);
 }
 
-.favorites-chip {
+.favorites-chip,
+.leftovers-toggle {
   align-items: center;
   display: inline-flex;
   gap: 6px;
@@ -9444,6 +9296,7 @@ input[type="checkbox"] {
   --icon-chevron-right: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27m9%2018%206-6-6-6%27%2F%3E%3C%2Fsvg%3E");
   --icon-pencil: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M21.174%206.812a1%201%200%200%200-3.986-3.987L3.842%2016.174a2%202%200%200%200-.5.83l-1.321%204.352a.5.5%200%200%200%20.623.622l4.353-1.32a2%202%200%200%200%20.83-.497z%27%2F%3E%3Cpath%20d%3D%27m15%205%204%204%27%2F%3E%3C%2Fsvg%3E");
   --icon-x: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M18%206%206%2018%27%2F%3E%3Cpath%20d%3D%27m6%206%2012%2012%27%2F%3E%3C%2Fsvg%3E");
+  --bear-pattern: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cg%20transform%3D%22translate(8%2010)%20rotate(-10%2012%2012)%22%3E%3Cpath%20d%3D%22M2%2014.5C2%2019.47%206.48%2022%2012%2022s10-2.53%2010-7.5a10%2010%200%200%200-1.3-4.83%204.5%204.5%200%201%200-7.05-5.5%208%208%200%200%200-3.3%200%204.5%204.5%200%201%200-7.04%205.5A10%2010%200%200%200%202%2014.5%22%2F%3E%3Cpath%20d%3D%22M17.902%206.599a8%208%200%200%200-.5-.5%22%2F%3E%3Cpath%20d%3D%22M6.099%206.599a8%208%200%200%201%20.5-.5%22%2F%3E%3Ccircle%20cx%3D%228.3%22%20cy%3D%2213%22%20r%3D%221.1%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3Ccircle%20cx%3D%2215.7%22%20cy%3D%2213%22%20r%3D%221.1%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3Cellipse%20cx%3D%2212%22%20cy%3D%2217.6%22%20rx%3D%223.4%22%20ry%3D%222.6%22%20stroke-width%3D%221.5%22%2F%3E%3Cellipse%20cx%3D%2212%22%20cy%3D%2216.9%22%20rx%3D%221.1%22%20ry%3D%220.75%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(56%2054)%20rotate(10%2012%2012)%22%3E%3Cpath%20d%3D%22M2%2014.5C2%2019.47%206.48%2022%2012%2022s10-2.53%2010-7.5a10%2010%200%200%200-1.3-4.83%204.5%204.5%200%201%200-7.05-5.5%208%208%200%200%200-3.3%200%204.5%204.5%200%201%200-7.04%205.5A10%2010%200%200%200%202%2014.5%22%2F%3E%3Cpath%20d%3D%22M17.902%206.599a8%208%200%200%200-.5-.5%22%2F%3E%3Cpath%20d%3D%22M6.099%206.599a8%208%200%200%201%20.5-.5%22%2F%3E%3Ccircle%20cx%3D%228.3%22%20cy%3D%2213%22%20r%3D%221.1%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3Ccircle%20cx%3D%2215.7%22%20cy%3D%2213%22%20r%3D%221.1%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3Cellipse%20cx%3D%2212%22%20cy%3D%2217.6%22%20rx%3D%223.4%22%20ry%3D%222.6%22%20stroke-width%3D%221.5%22%2F%3E%3Cellipse%20cx%3D%2212%22%20cy%3D%2216.9%22%20rx%3D%221.1%22%20ry%3D%220.75%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
 }
 
 .icon {
@@ -9673,8 +9526,8 @@ input[type="checkbox"] {
 /* ---- Ingredient form (phones): pair short fields to save height ------------- */
 @media (max-width: 680px) {
   /* Five columns: name 3 + category 2, serving size full width, then servings
-     per container 2 + URL 3. Bottom-aligned so a label that wraps to two lines
-     doesn't knock its input out of line with its neighbour. */
+     per container 2 + price 3, then the URL full width. Bottom-aligned so a label
+     that wraps to two lines doesn't knock its input out of line with its neighbour. */
   .ingredient-form-grid {
     align-items: end;
     column-gap: 10px;
@@ -9686,8 +9539,12 @@ input[type="checkbox"] {
   }
 
   .ingredient-form-grid > .ingredient-name-field,
-  .ingredient-form-grid > .ingredient-url-field {
+  .ingredient-form-grid > .ingredient-price-field {
     grid-column: span 3;
+  }
+
+  .ingredient-form-grid > .ingredient-url-field {
+    grid-column: 1 / -1;
   }
 
   .ingredient-form-grid > .ingredient-category-field,
@@ -10074,10 +9931,77 @@ input[type="checkbox"] {
   grid-template-columns: 70px minmax(0, 1fr);
 }
 
-.sub-recipe-open {
+/* "Author: Sam" with Sam's photo, under the recipe's title. */
+.recipe-author {
   align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: 0.875rem;
+  gap: 8px;
+  margin: 0;
+}
+
+.recipe-author strong {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.recipe-author .member-avatar {
+  font-size: 0.62rem;
+  height: 24px;
+  width: 24px;
+}
+
+.recipe-author .member-avatar img {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+/* Words in a step linked to another recipe ("make the mashed potatoes"): an
+   underlined accent link with a small arrow, flowing inline with the step. */
+.step-recipe-link {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  display: inline;
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.step-recipe-link .icon {
+  height: 0.85em;
+  margin-left: 2px;
+  vertical-align: -0.05em;
+  width: 0.85em;
+}
+
+/* The tag doubles as the link to the sub-recipe's own page. */
+.sub-recipe-link {
+  align-items: center;
+  border: 0;
+  cursor: pointer;
   display: inline-flex;
-  gap: 6px;
+  gap: 3px;
+  padding: 3px 9px;
+  position: relative;
+}
+
+/* A bigger tap target than the small pill shows. */
+.sub-recipe-link::after {
+  content: "";
+  inset: -8px -4px;
+  position: absolute;
+}
+
+.sub-recipe-link .icon {
+  height: 0.85em;
+  width: 0.85em;
 }
 
 @media (max-width: 680px) {
@@ -10088,4 +10012,428 @@ input[type="checkbox"] {
   .sub-recipe-rows li {
     grid-template-columns: 62px minmax(0, 1fr);
   }
+}
+
+/* ---- Planner gallery ---------------------------------------------------------
+   Phones and wide screens show the week as rows of tiles, each a small photo
+   icon above the recipe name. Breakfast gets a narrow column because it is rarely
+   planned. Tablets (681-900px) keep their day cards. */
+@media (max-width: 680px), (min-width: 901px) {
+  #week-grid {
+    --plan-columns: 34px minmax(0, 0.6fr) repeat(2, minmax(0, 1fr));
+    --plan-tile-height: 92px;
+    --plan-icon-size: 36px;
+  }
+
+  #week-grid .plan-head,
+  #week-grid .day-column,
+  #week-grid[data-planner-mode="day"] .day-column {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: var(--plan-columns);
+  }
+
+  #week-grid .day-column-slots {
+    display: contents;
+  }
+
+  #week-grid .meal-slot {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  #week-grid .meal-slot-main,
+  #week-grid .meal-slot[data-filled] .meal-slot-main,
+  #week-grid .meal-slot[data-kind="takeout"] .meal-slot-main {
+    align-content: center;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: none;
+    display: grid;
+    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
+    height: var(--plan-tile-height);
+    justify-items: center;
+    min-height: 0;
+    padding: 6px;
+  }
+
+  /* Filled tiles: pink polka dots on the warm placeholder tone, so the tile
+     reads as a soft card behind the photo rather than plain white. */
+  #week-grid .meal-slot[data-filled="true"] .meal-slot-main {
+    background:
+      radial-gradient(circle, color-mix(in srgb, var(--pink) 60%, transparent) 1.5px, transparent 2px) 0 0 / 12px 12px,
+      radial-gradient(circle, color-mix(in srgb, var(--pink) 60%, transparent) 1.5px, transparent 2px) 6px 6px / 12px 12px,
+      var(--butter-light);
+    border-color: color-mix(in srgb, var(--butter) 70%, var(--line));
+  }
+
+  /* The photo is a small icon above the name; the tile keeps its size. */
+  #week-grid .meal-slot-thumb {
+    border-radius: 10px;
+    height: var(--plan-icon-size);
+    width: var(--plan-icon-size);
+  }
+
+  /* An empty slot is just its dashed "+" box, filling the tile. */
+  #week-grid .meal-slot[data-filled="false"] .meal-slot-main {
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+
+  #week-grid .meal-slot[data-filled="false"] .meal-slot-thumb {
+    background: var(--card);
+    border: 2px dashed var(--pink-dash);
+    border-radius: 12px;
+    color: var(--accent);
+    font-size: 1.5rem;
+    font-weight: 500;
+    height: 100%;
+    width: 100%;
+  }
+
+  #week-grid .meal-slot-text {
+    display: block;
+    min-width: 0;
+    text-align: center;
+    width: 100%;
+  }
+
+  #week-grid .meal-slot-value {
+    -webkit-box-orient: vertical;
+    color: var(--ink);
+    display: -webkit-box;
+    font: 600 0.74rem/1.2 var(--font-sans);
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
+  }
+
+  #week-grid .meal-slot-label,
+  #week-grid .meal-slot-meta,
+  #week-grid .meal-slot-chevron,
+  #week-grid .meal-slot[data-filled="false"] .meal-slot-text {
+    display: none;
+  }
+
+  /* Once a takeout spot is named the tile shows it, so the field steps aside;
+     it stays while empty to ask "Where from?". */
+  #week-grid .takeout-name:not(:placeholder-shown) {
+    display: none;
+  }
+
+  #week-grid .takeout-name {
+    font-size: 0.75rem;
+    min-height: 30px;
+    padding: 2px 6px;
+    width: 100%;
+  }
+}
+
+@media (min-width: 901px) {
+  #week-grid {
+    --plan-columns: 120px minmax(0, 0.6fr) repeat(2, minmax(0, 1fr));
+    --plan-tile-height: 120px;
+    --plan-icon-size: 48px;
+  }
+
+  #week-grid .plan-head,
+  #week-grid .day-column {
+    gap: 16px;
+  }
+
+  #week-grid .meal-slot-value {
+    font-size: 0.9rem;
+  }
+}
+
+/* ---- Mocha theme: bear faces ------------------------------------------------
+   Faint bear faces (Lucide panda, with dot eyes and a muzzle in place of the
+   eye patches; two to a tile) scattered behind every page. The body steps
+   aside so the fixed layer sits between the page colour on <html> and the
+   content. */
+:root[data-color-theme="mocha"] body {
+  background: transparent;
+}
+
+:root[data-color-theme="mocha"] body::before {
+  background-color: var(--accent);
+  content: "";
+  inset: 0;
+  -webkit-mask: var(--bear-pattern) 0 0 / 96px 96px repeat;
+  mask: var(--bear-pattern) 0 0 / 96px 96px repeat;
+  opacity: 0.07;
+  pointer-events: none;
+  position: fixed;
+  z-index: -1;
+}
+
+/* Mocha favorites: a bear face instead of the heart. Favorited, the bear fills
+   in and its muzzle and eyes turn card-coloured so it still reads as a face. */
+.icon.favorite-bear,
+:root[data-color-theme="mocha"] .icon.favorite-heart {
+  display: none;
+}
+
+:root[data-color-theme="mocha"] .icon.favorite-bear {
+  display: inline-block;
+}
+
+[aria-pressed="true"] > .favorite-bear .bear-eye {
+  fill: var(--card);
+}
+
+[aria-pressed="true"] > .favorite-bear .bear-muzzle {
+  fill: var(--card);
+  stroke: var(--card);
+}
+
+/* ---- Groceries by aisle ----------------------------------------------------
+   Aisle headings with counts, a small product photo per item, the amount as a
+   pill and Walmart as an icon button, so a long list scans at a glance.
+   Ticked items wait in the closed "In the cart" section at the end. */
+#grocery-list {
+  display: grid;
+  gap: 18px;
+  margin-top: 16px;
+}
+
+#grocery-list .grocery-aisle-title {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font: 600 0.75rem/1 var(--font-sans);
+  gap: 6px;
+  letter-spacing: 0.08em;
+  margin: 0 0 8px;
+  text-transform: uppercase;
+}
+
+#grocery-list .grocery-aisle-title span {
+  background: var(--panel);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  letter-spacing: 0;
+  padding: 3px 7px;
+}
+
+#grocery-list .grocery-rows {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  margin: 0;
+  padding: 2px 14px;
+}
+
+#grocery-list .grocery-row {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  column-gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 8px 0;
+}
+
+#grocery-list .grocery-row:last-child {
+  border-bottom: 0;
+}
+
+#grocery-list .grocery-row-check {
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: 24px 36px minmax(0, 1fr);
+}
+
+#grocery-list .grocery-row-thumb {
+  align-items: center;
+  background: var(--photo-placeholder);
+  border-radius: 10px;
+  color: var(--accent);
+  display: flex;
+  font: 400 1rem/1 var(--font-display);
+  height: 36px;
+  justify-content: center;
+  width: 36px;
+}
+
+/* Product shots sit on white, so they are shown whole rather than cropped. */
+#grocery-list .grocery-row-thumb.has-photo {
+  background-color: var(--card);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  border: 1px solid var(--line);
+}
+
+#grocery-list .grocery-row-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+#grocery-list .grocery-row-name {
+  font-size: 0.97rem;
+  font-weight: 600;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#grocery-list .grocery-row-from {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+#grocery-list .grocery-row.is-stocked .grocery-row-from {
+  color: var(--mint-text);
+}
+
+#grocery-list .grocery-row-qty {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+/* "Have it" puts the item in the pantry; in "Already have" it reads "Need it". */
+#grocery-list .grocery-row-have {
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font: 600 0.78rem/1 var(--font-sans);
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 32px;
+  padding: 0 11px;
+  white-space: nowrap;
+}
+
+#grocery-list .grocery-row-have:hover {
+  border-color: var(--pink-ring);
+  color: var(--accent);
+}
+
+#grocery-list .grocery-row-have[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: transparent;
+  color: var(--mint-ink);
+}
+
+#grocery-list .grocery-row-link {
+  align-items: center;
+  background: var(--pink-soft);
+  border-radius: 999px;
+  color: var(--accent);
+  display: inline-flex;
+  grid-column: 3;
+  grid-row: 1;
+  height: 34px;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  width: 34px;
+}
+
+#grocery-list .grocery-row-link .icon {
+  height: 16px;
+  width: 16px;
+}
+
+#grocery-list .grocery-row[data-checked="true"] .grocery-row-thumb,
+#grocery-list .grocery-row[data-have="true"] .grocery-row-thumb {
+  opacity: 0.5;
+}
+
+#grocery-list .grocery-fold > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+#grocery-list .grocery-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+#grocery-list .grocery-fold > summary::after {
+  background-color: currentColor;
+  content: "";
+  height: 14px;
+  -webkit-mask: var(--icon-chevron-down) center / contain no-repeat;
+  mask: var(--icon-chevron-down) center / contain no-repeat;
+  transition: transform 0.15s ease;
+  width: 14px;
+}
+
+#grocery-list .grocery-fold[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.field-optional {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* ---- Prices -------------------------------------------------------------------
+   A recipe card shows its cost a serving on the photo; the recipe page shows each
+   line's share and the total under the list. */
+.recipe-price-tag {
+  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  border-radius: 999px;
+  bottom: 8px;
+  box-shadow: 0 2px 8px rgba(45, 40, 64, 0.18);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  left: 8px;
+  line-height: 1;
+  padding: 5px 9px;
+  position: absolute;
+  white-space: nowrap;
+}
+
+.recipe-price-tag small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+/* Prices and stock flags take extra columns after the name instead of wrapping. */
+.ingredient-checklist label {
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+}
+
+.ingredient-checklist-cost {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recipe-cost-total {
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  gap: 4px 14px;
+  margin: 12px 0 0;
+}
+
+.recipe-cost-total b {
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.recipe-cost-missing {
+  color: var(--faint);
+}
+
+.ingredient-tile-price {
+  color: var(--accent);
+  font-weight: 700;
 }

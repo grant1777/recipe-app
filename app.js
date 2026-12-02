@@ -362,7 +362,9 @@ function normalizePlanners(value, legacyPlans, hasLegacyPlanner) {
           ownerUid: planner.ownerUid || "",
           memberUids: Array.isArray(planner.memberUids) ? [...new Set(planner.memberUids)] : [],
           allHouseholdMembers: Boolean(planner.allHouseholdMembers),
-          plans: planner.plans && typeof planner.plans === "object" ? planner.plans : {}
+          plans: planner.plans && typeof planner.plans === "object" ? planner.plans : {},
+          // Grocery keys ticked off, shared by everyone shopping from this planner.
+          groceryChecks: Array.isArray(planner.groceryChecks) ? planner.groceryChecks.filter((key) => typeof key === "string") : []
         }
       ])
     );
@@ -399,6 +401,7 @@ function normalizeIngredientCatalog(value) {
           serving: item.serving || "1 serving",
           ...nutrientValues(item),
           servingsPerContainer: servingsPerContainer(item),
+          price: ingredientPrice(item),
           // Optional: no link stays empty, and the grocery list falls back to a
           // Walmart search for the name (a filled-in search URL would read as "linked").
           url: typeof item.url === "string" ? item.url.trim() : "",
@@ -496,6 +499,8 @@ function normalizeKitchenStock(value) {
             quantity: Math.max(0, roundTo(Number(entry.quantity) || 0, 4)),
             unit: normalizeMeasurementUnit(entry.unit),
             note: String(entry.note || "").trim(),
+            // "Have enough": in the kitchen with no amount tracked.
+            enough: entry.enough === true,
             updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : ""
           }
         ];
@@ -533,6 +538,8 @@ async function initializeCloud() {
       getDoc: firestoreModule.getDoc,
       setDoc: firestoreModule.setDoc,
       updateDoc: firestoreModule.updateDoc,
+      arrayUnion: firestoreModule.arrayUnion,
+      arrayRemove: firestoreModule.arrayRemove,
       runTransaction: firestoreModule.runTransaction,
       onSnapshot: firestoreModule.onSnapshot,
       onAuthStateChanged: authModule.onAuthStateChanged,
@@ -934,6 +941,50 @@ function takeoutValue(name = "") {
   return `${TAKEOUT_PREFIX}${name.trim()}`;
 }
 
+// ---- Leftovers ---------------------------------------------------------------
+// A recipe marked "makes leftovers" offers, once planned, to fill a later meal
+// with "leftover:<recipe id>". Like takeout, that value isn't a recipe id, so
+// leftovers are never shopped for twice.
+const LEFTOVER_PREFIX = "leftover:";
+
+function isLeftoverValue(value) {
+  return typeof value === "string" && value.startsWith(LEFTOVER_PREFIX);
+}
+
+function leftoverRecipe(value) {
+  return isLeftoverValue(value) ? recipeById(value.slice(LEFTOVER_PREFIX.length)) : null;
+}
+
+// The next open slot for the same meal within a week after the one just planned
+// (crossing into next week if need be), then a prompt to put the leftovers there.
+async function offerLeftovers(recipe, weekKey, day, meal) {
+  const plannerId = ensureActivePlanner()?.id;
+  if (!recipe?.leftovers || !plannerId) return;
+  const start = addDays(new Date(`${weekKey}T00:00:00`), days.indexOf(day));
+  const slotTaken = (key, targetDay) => Boolean(state.planners[plannerId]?.plans[key]?.[targetDay]?.[meal]);
+  for (let offset = 1; offset <= 7; offset += 1) {
+    const date = addDays(start, offset);
+    const key = dateKey(getWeekStart(date));
+    const targetDay = days[(date.getDay() + 6) % 7];
+    if (slotTaken(key, targetDay)) continue;
+    const ok = await confirmAction({
+      title: "Plan the leftovers?",
+      message: `${recipe.name} makes leftovers. Have them for ${meal.toLowerCase()} on ${targetDay}, ${formatDayDate(date)}?`,
+      confirmLabel: "Plan leftovers"
+    });
+    // A sync may have replaced the planner (or filled the slot) while the dialog was open.
+    const planner = state.planners[plannerId];
+    if (!ok || !planner || slotTaken(key, targetDay) || !requireCloudWrite()) return;
+    planner.plans[key] = planner.plans[key] || blankPlan();
+    planner.plans[key][targetDay] = planner.plans[key][targetDay] || {};
+    planner.plans[key][targetDay][meal] = `${LEFTOVER_PREFIX}${recipe.id}`;
+    saveState();
+    renderAll();
+    showToast(`Leftovers planned for ${targetDay}`);
+    return;
+  }
+}
+
 function plannedSlotValues() {
   const plan = getCurrentPlan();
   return days.flatMap((day) => meals.map((meal) => plan[day]?.[meal]).filter(Boolean));
@@ -952,8 +1003,11 @@ function plannedRecipes() {
 // index. The slot's value is PLATE_VALUE and the picks live beside the slot
 // values, in plan.plates[day][meal], so code that reads plan[day][meal] as a
 // recipe id simply finds no recipe and moves on.
-//   pick: { type: "recipe", id }  or  { type: "ingredient", key }
+//   pick: { type: "recipe", id }, { type: "ingredient", key } or { type: "text", text }
+// A text pick is a placeholder typed in for a recipe that doesn't exist yet. It
+// only names the food: it adds nothing to groceries or nutrition.
 const PLATE_VALUE = "plate";
+const maxPlateTextLength = 80;
 const plateRoles = [
   { key: "protein", label: "Protein", empty: "Choose a protein" },
   { key: "veggie", label: "Veggie", empty: "Choose a veggie" },
@@ -967,11 +1021,12 @@ function isPlateValue(value) {
 function validPick(pick) {
   return pick?.type === "recipe" ? Boolean(recipeById(pick.id))
     : pick?.type === "ingredient" ? Boolean(state.ingredients[pick.key])
+    : pick?.type === "text" ? typeof pick.text === "string" && Boolean(pick.text.trim())
     : false;
 }
 
 function samePick(a, b) {
-  return a.type === b.type && (a.type === "recipe" ? a.id === b.id : a.key === b.key);
+  return a.type === b.type && (a.type === "recipe" ? a.id === b.id : a.type === "text" ? a.text === b.text : a.key === b.key);
 }
 
 // Picks whose recipe or ingredient has since been deleted drop out.
@@ -988,7 +1043,9 @@ function setSlotPlate(plan, day, meal, plate) {
     plateRoles
       .map(({ key }) => [key, plate?.[key]])
       .filter(([, pick]) => validPick(pick))
-      .map(([key, pick]) => [key, pick.type === "recipe" ? { type: "recipe", id: pick.id } : { type: "ingredient", key: pick.key }])
+      .map(([key, pick]) => [key, pick.type === "recipe" ? { type: "recipe", id: pick.id }
+        : pick.type === "text" ? { type: "text", text: pick.text.trim().slice(0, maxPlateTextLength) }
+        : { type: "ingredient", key: pick.key }])
   );
   plan.plates = plan.plates && typeof plan.plates === "object" ? plan.plates : {};
   plan.plates[day] = plan.plates[day] && typeof plan.plates[day] === "object" ? plan.plates[day] : {};
@@ -1003,6 +1060,7 @@ function pickSummary(pick) {
     const recipe = recipeById(pick.id);
     return { kind: "recipe", label: recipe?.name || "", image: recipe ? recipeImage(recipe) : "", note: "" };
   }
+  if (pick.type === "text") return { kind: "recipe", label: pick.text, image: "", note: "" };
   const ingredient = state.ingredients[pick.key];
   // Small copies of linked Walmart photos: these thumbs are tiny.
   const image = ingredient ? ingredientImage(ingredient) : "";
@@ -1014,6 +1072,7 @@ function pickSummary(pick) {
 // ingredient pick is one serving for each person eating.
 function pickAsRecipe(pick, plateName) {
   if (pick.type === "recipe") return recipeById(pick.id) || null;
+  if (pick.type === "text") return null;
   const ingredient = state.ingredients[pick.key];
   if (!ingredient) return null;
   const servings = Math.max(1, Number(nutritionSettings().people) || 1);
@@ -1296,6 +1355,11 @@ function slotSummary(value, plate = {}) {
     const note = others.length ? `with ${others.length > 1 ? `${others.slice(0, -1).join(", ")} & ${others.at(-1)}` : others[0]}` : "";
     return { kind: "plate", label: lead.label, image: lead.image, note };
   }
+  if (isLeftoverValue(value)) {
+    const recipe = leftoverRecipe(value);
+    if (!recipe) return { kind: "empty", label: "", image: "", note: "" };
+    return { kind: "recipe", label: recipe.name, image: recipeImage(recipe), note: "Leftovers" };
+  }
   if (isTakeoutValue(value)) {
     const name = takeoutName(value);
     return { kind: "takeout", label: name || "Takeout", image: "", note: name ? "Takeout" : "" };
@@ -1469,7 +1533,10 @@ function openMealPicker(trigger) {
   const applySearch = () => {
     const query = search.value.trim().toLowerCase();
     list.querySelectorAll(".meal-picker-option").forEach((option) => {
-      if (list === roleList) {
+      if (option.dataset.freeform) {
+        option.hidden = !query;
+        option.querySelector(".meal-picker-name").textContent = `Use “${search.value.trim().slice(0, maxPlateTextLength)}”`;
+      } else if (list === roleList) {
         option.hidden = option.classList.contains("is-clear")
           ? Boolean(query)
           : query ? !option.dataset.search.includes(query) : option.dataset.featured !== "true";
@@ -1487,7 +1554,8 @@ function openMealPicker(trigger) {
       header.hidden = !visible;
     });
     empty.hidden = list === null || options().length > 0;
-    setActive(query ? options()[0] : null);
+    // Enter takes the first real match; the typed text only when nothing matches.
+    setActive(query ? options().find((option) => !option.dataset.freeform) || options()[0] : null);
   };
 
   const renderPlateFields = () => {
@@ -1515,6 +1583,13 @@ function openMealPicker(trigger) {
     let lastGroup = "";
     const chosen = draft[roleKey];
     roleList.innerHTML = `
+      <li class="meal-picker-option" role="option" id="meal-picker-role-text" data-freeform="true" aria-selected="false" hidden>
+        <span class="meal-slot-thumb" aria-hidden="true">${icon("pencil")}</span>
+        <span class="meal-picker-text">
+          <span class="meal-picker-name"></span>
+          <span class="meal-picker-meta">Placeholder until you add a recipe</span>
+        </span>
+      </li>
       ${chosen ? `<li class="meal-picker-option is-clear" role="option" id="meal-picker-role-clear" data-clear="true" aria-selected="false">
           <span class="meal-slot-thumb" aria-hidden="true">${icon("x")}</span>
           <span class="meal-picker-text"><span class="meal-picker-name">No ${escapeHtml(role.label.toLowerCase())}</span></span>
@@ -1578,6 +1653,7 @@ function openMealPicker(trigger) {
 
   const pickForRole = (option) => {
     if (option.dataset.clear) delete draft[view];
+    else if (option.dataset.freeform) draft[view] = { type: "text", text: search.value.trim().slice(0, maxPlateTextLength) };
     else {
       const item = roleEntries[Number(option.dataset.roleIndex)];
       if (item) draft[view] = item.pick;
@@ -1773,32 +1849,18 @@ function renderPlanner() {
     })
     .join("");
 
-  // One row per day on wide screens (a header row names the meal columns); the
-  // same markup on a phone puts today's card first, then the rest of the week
-  // as a compact table under "This week" (CSS orders the pieces). Days already
-  // gone this week are flagged so the table can mute them.
+  // One row per day (a header row names the meal columns), shown as a gallery
+  // of photo tiles on phones and wide screens. Days already gone this week are
+  // flagged so the rows can mute them.
   const todayIndex = isCurrentWeek() ? (new Date().getDay() + 6) % 7 : -1;
   const head = `<div class="plan-head" aria-hidden="true"><span></span>${meals.map((meal) => `<span>${meal}</span>`).join("")}</div>`;
-  const weekTitle = todayIndex >= 0 ? '<h3 class="plan-coming-up">This week</h3>' : "";
-  grid.innerHTML = weekTitle + head + days
+  grid.innerHTML = head + days
     .map((day, index) => {
       const date = addDays(selectedWeekStart, index);
       const filled = filledCounts[index];
       const isToday = dateKey(date) === todayKey;
       const slots = meals.map((meal) => mealSlotMarkup(day, meal, plan[day]?.[meal] || "", isToday, slotPlate(plan, day, meal))).join("");
-      // The phone table keeps a read-only row for today in its place; today's
-      // card above it is where those meals are edited, so the row jumps there.
-      const todayRow = isToday
-        ? `<button type="button" class="plan-today-row" aria-label="Today's meals">
-            <span class="day-row-label"><span class="day-row-number">${date.getDate()}</span><span class="day-row-name">Today</span></span>
-            ${meals.map((meal) => {
-              const summary = slotSummary(plan[day]?.[meal] || "", slotPlate(plan, day, meal));
-              return `<span class="plan-today-cell" data-filled="${summary.kind !== "empty"}">${mealThumbMarkup(summary)}<span class="meal-slot-value">${escapeHtml(summary.label)}</span></span>`;
-            }).join("")}
-          </button>`
-        : "";
-
-      return `${todayRow}
+      return `
         <article
           class="day-column"
           data-day="${day}"
@@ -1821,10 +1883,6 @@ function renderPlanner() {
         </article>`;
     })
     .join("");
-
-  grid.querySelector(".plan-today-row")?.addEventListener("click", () => {
-    grid.querySelector('.day-column[data-today="true"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
 
   strip.querySelectorAll(".day-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
@@ -1856,6 +1914,7 @@ function renderPlanner() {
       plan[select.dataset.day][select.dataset.meal] = value;
       saveState();
       renderAll();
+      void offerLeftovers(recipeById(value), dateKey(selectedWeekStart), select.dataset.day, select.dataset.meal);
       if (isTakeoutValue(value)) {
         document
           .getElementById(`${select.dataset.day}-${select.dataset.meal}`)
@@ -2084,6 +2143,13 @@ function renderRecipes() {
     });
     detail.querySelector("[data-add-to-plan]").addEventListener("click", () => openAddToPlan(selectedRecipe));
     detail.querySelector("[data-undo-cook]")?.addEventListener("click", undoStockDeduction);
+    detail.querySelector("[data-toggle-leftovers]").addEventListener("click", () => {
+      if (!requireCloudWrite()) return;
+      if (selectedRecipe.leftovers) delete selectedRecipe.leftovers;
+      else selectedRecipe.leftovers = true;
+      saveState();
+      renderAll();
+    });
     detail.querySelectorAll("[data-ingredient-check]").forEach((box) => {
       box.addEventListener("change", () => {
         const checks = recipeIngredientChecks.get(selectedRecipe.id) || new Set();
@@ -2118,11 +2184,14 @@ function renderRecipes() {
 
   const searched = state.recipes.filter((recipe) => !search || recipeSearchText(recipe).includes(search));
   const ready = new Set(searched.filter((recipe) => recipeStockCoverage(recipe).ready).map((recipe) => recipe.id));
+  const counts = monthlyRecipeCounts();
+  const count = (recipe) => counts.get(recipe.id) || 0;
+  // Least-planned first, so recipes that haven't come up lately are seen first.
   const recipes = searched
     .filter((recipe) => !recipeCanMakeOnly || ready.has(recipe.id))
     .filter((recipe) => !recipeFavoritesOnly || isFavoriteRecipe(recipe.id))
     .filter((recipe) => !recipeCategoryFilter || recipe.category === recipeCategoryFilter)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => count(a) - count(b) || a.name.localeCompare(b.name));
 
   filters.innerHTML = recipeFilterMarkup(recipes.length);
   filters.querySelector("[data-can-make]").addEventListener("click", () => {
@@ -2144,7 +2213,7 @@ function renderRecipes() {
   });
 
   catalogue.innerHTML = recipes.length
-    ? groupRecipesByCategory(recipes).map(recipeCategorySection).join("")
+    ? groupRecipesByCategory(recipes).map((group) => recipeCategorySection(group, counts)).join("")
     : `<p class="empty-state">${
         recipeFavoritesOnly && !favoriteRecipeIds.size
           ? "No favorites yet. Tap the heart on a recipe to save it here."
@@ -2183,7 +2252,7 @@ function recipeFilterMarkup(shown) {
       : `Showing all ${shown} ${noun}`;
   return `
     <button class="filter-chip can-make-chip" type="button" data-can-make aria-pressed="${recipeCanMakeOnly}">${recipeCanMakeOnly ? `${icon("check")} ` : ""}Can make now</button>
-    <button class="filter-chip favorites-chip" type="button" data-favorites-only aria-pressed="${recipeFavoritesOnly}">${heartIcon}Favorites</button>
+    <button class="filter-chip favorites-chip" type="button" data-favorites-only aria-pressed="${recipeFavoritesOnly}">${favoriteIcon}Favorites</button>
     ${ordered
       .map(
         (category) =>
@@ -2211,7 +2280,7 @@ function groupRecipesByCategory(recipes) {
     });
 }
 
-function recipeCategorySection(group) {
+function recipeCategorySection(group, counts) {
   return `
     <section class="recipe-category-group">
       <header class="recipe-category-heading">
@@ -2219,18 +2288,20 @@ function recipeCategorySection(group) {
         <span>${group.recipes.length} recipe${group.recipes.length === 1 ? "" : "s"}</span>
       </header>
       <div class="recipe-category-grid">
-        ${group.recipes.map(recipeCatalogueCard).join("")}
+        ${group.recipes.map((recipe) => recipeCatalogueCard(recipe, counts.get(recipe.id) || 0)).join("")}
       </div>
     </section>`;
 }
 
-function recipeCatalogueCard(recipe) {
+function recipeCatalogueCard(recipe, planCount = 0) {
   const coverage = recipeStockCoverage(recipe);
   // The heart sits beside the card button, since a button cannot contain another.
   return `
     <div class="recipe-catalogue-item">
       <button class="recipe-catalogue-card${coverage.ready ? " is-ready" : ""}" data-open-recipe="${escapeHtml(recipe.id)}" type="button">
-        ${recipeCatalogueVisual(recipe)}
+        ${recipeCatalogueVisual(recipe, planCount)}
+        ${planCount ? `<span class="visually-hidden">Planned ${planCount} time${planCount === 1 ? "" : "s"} this month.</span>` : ""}
+        ${recipeServingPrice(recipe) ? `<span class="visually-hidden">${escapeHtml(recipeServingPrice(recipe))} a serving.</span>` : ""}
         ${unlinkedIngredientAlert(recipe)}
         <strong class="recipe-catalogue-name">${escapeHtml(recipe.name)}</strong>
         ${recipeStatusMarkup(recipe, coverage)}
@@ -2272,12 +2343,49 @@ function stockCoverageBadge(coverage) {
   return `<span class="stock-pill">${coverage.have} of ${coverage.total} in stock</span>`;
 }
 
-function recipeCatalogueVisual(recipe) {
+// Per serving, so recipes of different sizes compare; "+" means some lines have no price.
+function recipeServingPrice(recipe) {
+  const cost = recipeCost(recipe);
+  if (!(cost.total > 0)) return "";
+  return `${priceText(cost.total / Math.max(Number(recipe.servings) || 1, 1))}${cost.unpriced ? "+" : ""}`;
+}
+
+function recipeCatalogueVisual(recipe, planCount = 0) {
   const image = recipeImage(recipe);
+  const servingPrice = recipeServingPrice(recipe);
+  const price = servingPrice ? `<span class="recipe-price-tag">${escapeHtml(servingPrice)}<small>/serving</small></span>` : "";
+  const badge = (planCount ? `<span class="recipe-plan-count" title="Planned ${planCount}× this month">${planCount}</span>` : "") + price;
   if (image) {
-    return `<span class="recipe-catalogue-visual has-image" aria-hidden="true"><img class="recipe-catalogue-image" src="${escapeHtml(image)}" alt="" loading="lazy" data-cloud-image data-image-label="${escapeHtml(recipe.name)}" /></span>`;
+    return `<span class="recipe-catalogue-visual has-image" aria-hidden="true"><img class="recipe-catalogue-image" src="${escapeHtml(image)}" alt="" loading="lazy" data-cloud-image data-image-label="${escapeHtml(recipe.name)}" />${badge}</span>`;
   }
-  return '<span class="recipe-catalogue-visual" aria-hidden="true"></span>';
+  return `<span class="recipe-catalogue-visual" aria-hidden="true">${badge}</span>`;
+}
+
+// Times each recipe is planned this calendar month, across every planner, so the
+// count starts over on the 1st. A recipe picked for a plate counts too.
+function monthlyRecipeCounts() {
+  const now = new Date();
+  const counts = new Map();
+  const add = (id) => counts.set(id, (counts.get(id) || 0) + 1);
+  Object.values(state.planners || {}).forEach((planner) => {
+    Object.entries(planner.plans || {}).forEach(([weekKey, plan]) => {
+      const start = new Date(`${weekKey}T00:00:00`);
+      if (Number.isNaN(start.getTime())) return;
+      days.forEach((day, index) => {
+        const date = addDays(start, index);
+        if (date.getFullYear() !== now.getFullYear() || date.getMonth() !== now.getMonth()) return;
+        meals.forEach((meal) => {
+          const value = plan?.[day]?.[meal];
+          if (isPlateValue(value)) {
+            Object.values(slotPlate(plan, day, meal)).forEach((pick) => {
+              if (pick.type === "recipe") add(pick.id);
+            });
+          } else if (value && !isTakeoutValue(value)) add(value);
+        });
+      });
+    });
+  });
+  return counts;
 }
 
 // ---- Recipe scaling ---------------------------------------------------------
@@ -2388,6 +2496,12 @@ function recipeDetailMarkup(savedRecipe) {
   const coverage = recipeStockCoverage(recipe);
   const checks = recipeIngredientChecks.get(recipe.id) || new Set();
   const servings = formatQuantity(Number(recipe.servings || 1));
+  const cost = recipeCost(recipe);
+  // "+" marks a total that leaves out unpriced lines.
+  const costText = cost.total > 0
+    ? ` · ${currency.format(cost.total)}${cost.unpriced ? "+" : ""} · ${currency.format(cost.total / Math.max(Number(recipe.servings) || 1, 1))} a serving`
+    : "";
+  const costTitle = cost.total > 0 && cost.unpriced ? `${cost.unpriced} ingredient${cost.unpriced === 1 ? " has" : "s have"} no price yet` : "";
   // Shared across the steps so a repeated ingredient takes its amounts in order.
   const mentionsSeen = new Map();
   // Only flag lines once there is a pantry to compare against.
@@ -2406,14 +2520,15 @@ function recipeDetailMarkup(savedRecipe) {
       </div>
       <div class="recipe-hero-body">
         <div class="recipe-hero-topline">
-          <p class="eyebrow">${escapeHtml(recipe.category || "Recipe")} · Serves ${servings}${scale === 1 ? "" : ` · ${escapeHtml(recipeScaleOptions.find((option) => option.value === scale)?.label || `${scale}×`)} recipe`}</p>
+          <p class="eyebrow"${costTitle ? ` title="${escapeHtml(costTitle)}"` : ""}>${escapeHtml(recipe.category || "Recipe")} · Serves ${servings}${escapeHtml(costText)}${scale === 1 ? "" : ` · ${escapeHtml(recipeScaleOptions.find((option) => option.value === scale)?.label || `${scale}×`)} recipe`}</p>
           <div class="recipe-hero-icons">
             ${favoriteButtonMarkup(recipe)}
             <button class="recipe-hero-icon-button" data-edit-open-recipe type="button" aria-label="Edit recipe" title="Edit recipe">${icon("pencil")}</button>
           </div>
         </div>
         <h2>${escapeHtml(recipe.name)}</h2>
-        ${recipe.notes ? `<p class="recipe-hero-notes">${escapeHtml(recipe.notes)}</p>` : ""}
+        ${recipeAuthorMarkup(recipe)}
+        ${recipe.notes ?`<p class="recipe-hero-notes">${escapeHtml(recipe.notes)}</p>` : ""}
         ${stockLine}
         <div class="recipe-hero-actions">
           <div class="recipe-hero-primary">
@@ -2421,6 +2536,8 @@ function recipeDetailMarkup(savedRecipe) {
             <button class="secondary-button" data-cook-recipe type="button" title="Subtract these ingredients from your kitchen stock">I made this</button>
           </div>
           ${lastStockDeduction?.recipeId === recipe.id ? '<button class="text-button" data-undo-cook type="button">Undo</button>' : ""}
+          <button class="filter-chip leftovers-toggle" data-toggle-leftovers type="button" aria-pressed="${Boolean(recipe.leftovers)}"
+            title="When this is planned, offer to plan a leftovers meal too">${icon(recipe.leftovers ? "check" : "plus")} Makes leftovers</button>
           ${favoriteButtonMarkup(recipe, { withLabel: true })}
           <button class="text-button" data-edit-open-recipe type="button">Edit</button>
         </div>
@@ -2452,11 +2569,18 @@ function recipeDetailMarkup(savedRecipe) {
                     <span class="ingredient-checklist-amount">${escapeHtml(amount || "")}</span>
                     <span class="ingredient-checklist-name">${escapeHtml(name)}</span>
                     ${flag}
+                    ${lineCostMarkup(ingredientLineCost(ingredient))}
                   </label>
                 </li>`;
             })
             .join("")}
         </ul>
+        ${cost.total > 0 ? `
+          <p class="recipe-cost-total">
+            <span>Total <b>${escapeHtml(priceText(cost.total))}${cost.unpriced ? "+" : ""}</b></span>
+            <span>${escapeHtml(priceText(cost.total / Math.max(Number(recipe.servings) || 1, 1)))} a serving</span>
+            ${cost.unpriced ? `<span class="recipe-cost-missing">${cost.unpriced} without a price</span>` : ""}
+          </p>` : ""}
       </section>
       <section class="recipe-detail-method">
         <h3>Instructions · ${steps.length}</h3>
@@ -2475,6 +2599,10 @@ function recipeDetailMarkup(savedRecipe) {
 
 // A sub-recipe line checks off like any other, and opens to show its own
 // ingredients at the amount used (so ½× on the parent halves them too).
+function lineCostMarkup(value) {
+  return value === null ? "" : `<span class="ingredient-checklist-cost">${escapeHtml(priceText(value))}</span>`;
+}
+
 function subRecipeChecklistItem(recipe, item, index, checks, showStockFlags) {
   const subRecipe = recipeById(item.recipeId);
   const { amount, name } = recipeIngredientParts(item);
@@ -2496,8 +2624,12 @@ function subRecipeChecklistItem(recipe, item, index, checks, showStockFlags) {
         <input type="checkbox" data-ingredient-check="${index}"${checks.has(String(index)) ? " checked" : ""} />
         <span class="check-box" aria-hidden="true"></span>
         <span class="ingredient-checklist-amount">${escapeHtml(amount)}</span>
-        <span class="ingredient-checklist-name">${escapeHtml(name)} <span class="sub-recipe-tag">Recipe</span></span>
+        <span class="ingredient-checklist-name">${escapeHtml(name)} ${subRecipe
+          // A button inside the label opens the recipe without ticking the box.
+          ? `<button class="sub-recipe-tag sub-recipe-link" type="button" data-open-sub-recipe="${escapeHtml(subRecipe.id)}" aria-label="Open ${escapeHtml(subRecipe.name)}">Recipe ${icon("arrow-right")}</button>`
+          : '<span class="sub-recipe-tag">Recipe</span>'}</span>
         ${flag}
+        ${lineCostMarkup(subRecipe ? recipeCost(subRecipe).total * factor || null : null)}
       </label>
       ${subRecipe ? `
         <details class="sub-recipe-details">
@@ -2505,7 +2637,6 @@ function subRecipeChecklistItem(recipe, item, index, checks, showStockFlags) {
           <ul class="sub-recipe-rows">
             ${rows.map((row) => `<li><span class="ingredient-checklist-amount">${escapeHtml(row.amount || "")}</span><span>${escapeHtml(row.name)}</span></li>`).join("")}
           </ul>
-          <button class="text-button sub-recipe-open" type="button" data-open-sub-recipe="${escapeHtml(subRecipe.id)}">Open ${escapeHtml(subRecipe.name)} ${icon("arrow-right")}</button>
         </details>` : ""}
     </li>`;
 }
@@ -2580,12 +2711,14 @@ function setupAddToPlan() {
     if (!planner.plans[key]) planner.plans[key] = blankPlan();
     const day = document.getElementById("add-plan-day").value;
     const meal = document.getElementById("add-plan-meal").value;
-    planner.plans[key][day][meal] = addPlanRecipe.id;
+    const planned = addPlanRecipe;
+    planner.plans[key][day][meal] = planned.id;
     // The recipe replaces whatever was there, a built plate included.
     setSlotPlate(planner.plans[key], day, meal, {});
     saveState();
     renderAll();
     dialog.close();
+    void offerLeftovers(planned, key, day, meal);
   });
 }
 
@@ -2737,6 +2870,24 @@ function parseStepTagTarget(target) {
   return match ? { name: match[1].trim(), use: Number(match[2]) } : { name: String(target ?? "").trim(), use: 0 };
 }
 
+// A label can also point at another recipe, written {{recipe:<id>|words}}: the
+// words become a link to that recipe ("make the mashed potatoes"), so a recipe
+// another one needs is written once and opened from the step.
+const STEP_RECIPE_PREFIX = "recipe:";
+
+function stepTagRecipeId(target) {
+  const value = String(target ?? "").trim();
+  return value.startsWith(STEP_RECIPE_PREFIX) ? value.slice(STEP_RECIPE_PREFIX.length) : "";
+}
+
+// Recipe choices for the step labeller: every recipe but the one being labelled.
+function stepRecipeLabelChoices(excludeId = "") {
+  return state.recipes
+    .filter((recipe) => recipe.id !== excludeId)
+    .map((recipe) => ({ value: `${STEP_RECIPE_PREFIX}${recipe.id}`, name: recipe.name, label: recipe.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function stepTagMarkup(target, text) {
   const { name } = parseStepTagTarget(target);
   const label = String(text ?? "").trim() || name;
@@ -2815,6 +2966,17 @@ function highlightIngredientMentions(step, recipe, seen = new Map()) {
     html += autoHighlight(step.slice(cursor, match.index));
     const { name, use } = parseStepTagTarget(match[1]);
     const label = (match[2] ?? name).trim() || name;
+    const recipeId = stepTagRecipeId(match[1]);
+    if (recipeId) {
+      // A link to a recipe since deleted reads as plain words. The button holds
+      // only the words as text, so step offsets for the labeller still line up.
+      const linked = recipeById(recipeId);
+      html += linked
+        ? `<button class="step-recipe-link" type="button" data-open-sub-recipe="${escapeHtml(linked.id)}" title="Open ${escapeHtml(linked.name)}">${escapeHtml(label)}${icon("arrow-right")}</button>`
+        : escapeHtml(label);
+      cursor = match.index + match[0].length;
+      continue;
+    }
     // A label pinned to one row of a repeated ingredient shows that row's amount;
     // one pointing at an ingredient the recipe no longer has degrades to plain words.
     const pinned = use ? lists.get(name.toLowerCase())?.[use - 1] : undefined;
@@ -2868,12 +3030,80 @@ function addNutrients(totals, source, multiplier = 1) {
   return totals;
 }
 
+// The changes an imported file ({ key: { serving: "1 tsp", vitaminA: 80, ... } })
+// would make to existing ingredients: every nutrient, the serving and servings
+// per container it lists, where they differ from what is saved. Unknown
+// ingredients and fields, and values that fail validation, are ignored.
+function ingredientImportChanges(ingredients, data) {
+  if (!data || typeof data !== "object") return [];
+  return Object.entries(data).flatMap(([key, values]) => {
+    const ingredient = ingredients[key];
+    if (!ingredient || !values || typeof values !== "object") return [];
+    const changes = nutrients
+      .map((nutrient) => ({ key, field: nutrient.key, value: values[nutrient.key] }))
+      .filter(({ value }) => value !== undefined)
+      .map((change) => ({ ...change, value: Number(change.value) }))
+      .filter(({ field, value }) => Number.isFinite(value) && value >= 0 && value !== Number(ingredient[field] || 0));
+    const price = Number(values.price);
+    if (values.price !== undefined && Number.isFinite(price) && price >= 0 && ingredientPrice({ price }) !== Number(ingredient.price || 0)) {
+      changes.push({ key, field: "price", value: ingredientPrice({ price }) });
+    }
+    const serving = typeof values.serving === "string" ? values.serving.trim().slice(0, 40) : "";
+    if (serving && serving !== ingredient.serving) changes.push({ key, field: "serving", value: serving });
+    const perContainer = Number(values.servingsPerContainer);
+    if (Number.isFinite(perContainer) && perContainer > 0 && perContainer !== Number(ingredient.servingsPerContainer)) {
+      changes.push({ key, field: "servingsPerContainer", value: perContainer });
+    }
+    return changes;
+  });
+}
+
 function nutrientText(nutrient, value) {
   return `${formatMacro(value)}${nutrient.unit}`;
 }
 
 function nutrientChips(totals, labelKey = "short") {
   return nutrients.map((nutrient) => macroChip(nutrient[labelKey], nutrientText(nutrient, totals[nutrient.key]), "nutrition-only")).join("");
+}
+
+// What one container costs, in dollars; 0 means no price entered yet.
+function ingredientPrice(source) {
+  const value = Number(source?.price);
+  return Number.isFinite(value) && value > 0 ? roundTo(value, 2) : 0;
+}
+
+const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+// Estimated cost of a whole recipe: each line is its share of a container at
+// that ingredient's price. Lines with no price (or typed-in text) are counted
+// as unpriced, so the total can say it is only part of the cost.
+function recipeCost(recipe, trail = new Set()) {
+  const rows = recipe.ingredients || [];
+  const inside = new Set([...trail, recipe.id]);
+  return rows.reduce((cost, item) => {
+    if (!item || typeof item !== "object") return { ...cost, unpriced: cost.unpriced + 1 };
+    if (isSubRecipeRow(item)) {
+      const subRecipe = recipeById(item.recipeId);
+      if (!subRecipe || inside.has(subRecipe.id)) return cost;
+      const part = recipeCost(subRecipe, inside);
+      return { total: cost.total + part.total * subRecipeFactor(item, subRecipe), unpriced: cost.unpriced + part.unpriced };
+    }
+    const lineCost = ingredientLineCost(item);
+    if (lineCost === null) return { ...cost, unpriced: cost.unpriced + 1 };
+    return { ...cost, total: cost.total + lineCost };
+  }, { total: 0, unpriced: 0 });
+}
+
+// One linked line's share of a container at the ingredient's price; null when unpriced.
+function ingredientLineCost(item) {
+  const ingredient = item && typeof item === "object" ? state.ingredients[item.key] : null;
+  if (!ingredient?.price) return null;
+  return (recipeItemServingCount(item, ingredient) * ingredient.price) / servingsPerContainer(ingredient);
+}
+
+// A line using a pinch of a cheap pantry staple would otherwise read "$0.00".
+function priceText(value) {
+  return value > 0 && value < 0.01 ? "<$0.01" : currency.format(value);
 }
 
 function servingsPerContainer(source) {
@@ -3131,54 +3361,131 @@ function renderGroceries() {
     return;
   }
 
+  // Grouped by store aisle so the list reads like a walk through the shop;
+  // ticked items drop into a closed "In the cart" section at the end.
+  // "Have it" items (in the pantry with no amount tracked) wait in their own
+  // closed section, so the aisles only show what still needs buying.
   const checked = groceryChecks();
+  const wasOpen = (selector) => groceryList.querySelector(selector)?.open;
+  const cartWasOpen = wasOpen(".grocery-cart");
+  const haveWasOpen = wasOpen(".grocery-have");
+  const rows = [...groceries.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((item) => {
+      const ingredient = state.ingredients[item.key] || findIngredient(item.name);
+      const have = Boolean(stockedFor(item.key, item.name)?.enough);
+      return { item, ingredient, aisle: ingredientCategory(ingredient || { name: item.name }), checked: checked.has(item.key) && !have, have };
+    });
+  const toBuy = rows.filter((row) => !row.checked && !row.have);
+  const aisles = ingredientCategories
+    .map((aisle) => [aisle, toBuy.filter((row) => row.aisle === aisle)])
+    .filter(([, aisleRows]) => aisleRows.length);
+  const inCart = rows.filter((row) => row.checked);
+  const haveIt = rows.filter((row) => row.have);
+
   groceryList.innerHTML = `
-    <ul class="grocery-rows">
-      ${[...groceries.values()]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((item) => {
-          const text = formatGroceryItem(item);
-          const ingredient = state.ingredients[item.key] || findIngredient(item.name);
-          const link = safeLinkUrl(ingredient?.url) || walmartSearchUrl(item.name);
-          const saved = Boolean(safeLinkUrl(ingredient?.url));
-          const perContainer = item.servingsPerContainer || ingredient?.servingsPerContainer;
-          const containers = perContainer && item.quantity ? containersForServings(item.quantity, perContainer) : 0;
-          // Shown, never subtracted: stock can be out of date, and a wrong
-          // grocery amount is worse than a redundant one.
-          const stocked = stockedFor(item.key, item.name);
-          const notes = [
-            [...item.from].join(", "),
-            containers ? `buy ${Math.ceil(containers)} ${pluralizeUnit("container", Math.ceil(containers))}` : "",
-            stocked ? `${kitchenStockAmountText(stocked)} in your kitchen` : ""
-          ].filter(Boolean);
-          const isChecked = checked.has(item.key);
-          return `
-            <li class="grocery-row${stocked ? " is-stocked" : ""}" data-grocery-text="${escapeHtml(text)}" data-checked="${isChecked}">
-              <label class="grocery-row-check">
-                <input type="checkbox" data-grocery-key="${escapeHtml(item.key)}"${isChecked ? " checked" : ""} />
-                <span class="check-box" aria-hidden="true"></span>
-                <span class="grocery-row-text">
-                  <strong class="grocery-row-name">${escapeHtml(item.name.charAt(0).toUpperCase() + item.name.slice(1))}</strong>
-                  <span class="grocery-row-from">${escapeHtml(notes.join(" · "))}</span>
-                </span>
-              </label>
-              <span class="grocery-row-amount">${escapeHtml(groceryAmountText(item))}</span>
-              <a class="grocery-row-link" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" title="${saved ? "Open the saved Walmart product" : "Search Walmart"}">Walmart <span aria-hidden="true">↗</span></a>
-            </li>`;
-        })
-        .join("")}
-    </ul>`;
+    ${aisles
+      .map(
+        ([aisle, aisleRows]) => `
+          <section class="grocery-aisle">
+            <h4 class="grocery-aisle-title">${escapeHtml(aisle)} <span>${aisleRows.length}</span></h4>
+            <ul class="grocery-rows">${aisleRows.map(groceryRowMarkup).join("")}</ul>
+          </section>`
+      )
+      .join("")}
+    ${aisles.length ? "" : '<p class="empty-state">Nothing left to buy.</p>'}
+    ${groceryFoldMarkup("grocery-have", "Already have", haveIt, haveWasOpen)}
+    ${groceryFoldMarkup("grocery-cart", "In the cart", inCart, cartWasOpen)}`;
+  groceryList.querySelectorAll("[data-grocery-have]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.groceryHave;
+      if (!setPantryEnough(key, button.dataset.groceryName, button.getAttribute("aria-pressed") !== "true")) return;
+      groceryList.querySelector(`[data-grocery-have="${CSS.escape(key)}"]`)?.focus();
+    });
+  });
   groceryList.querySelectorAll("[data-grocery-key]").forEach((box) => {
     box.addEventListener("change", () => {
-      const checks = groceryChecks();
-      if (box.checked) checks.add(box.dataset.groceryKey);
-      else checks.delete(box.dataset.groceryKey);
-      saveGroceryChecks(checks);
-      box.closest(".grocery-row").dataset.checked = String(box.checked);
-      updateGroceryTally();
+      const key = box.dataset.groceryKey;
+      if (!saveGroceryCheck(key, box.checked)) {
+        box.checked = !box.checked;
+        return;
+      }
+      // The row moves between its aisle and the cart; keep keyboard focus on it.
+      renderGroceries();
+      groceryList.querySelector(`[data-grocery-key="${CSS.escape(key)}"]`)?.focus();
     });
   });
   updateGroceryTally();
+}
+
+function groceryFoldMarkup(className, title, rows, open) {
+  if (!rows.length) return "";
+  return `
+    <details class="grocery-aisle grocery-fold ${className}"${open ? " open" : ""}>
+      <summary class="grocery-aisle-title">${escapeHtml(title)} <span>${rows.length}</span></summary>
+      <ul class="grocery-rows">${rows.map(groceryRowMarkup).join("")}</ul>
+    </details>`;
+}
+
+// "Have it" on the grocery list puts the item in the pantry as "have enough",
+// with no amount to count; "Need it" marks it out again (kept at zero, like a
+// cooked-through item, so the pantry still remembers it).
+function setPantryEnough(key, name, have) {
+  if (!requireCloudWrite()) return false;
+  const catalog = state.ingredients[key];
+  const existing = kitchenStockFor(catalog ? key : "") || findKitchenStock(name);
+  const updatedAt = new Date().toISOString();
+  if (have) {
+    const id = existing?.id || kitchenStockId(catalog ? key : "", name);
+    state.kitchenStock[id] = {
+      ...(existing || { id, key: catalog ? key : "", name: catalog?.name || name, quantity: 0, unit: "", note: "" }),
+      enough: true,
+      updatedAt
+    };
+  } else if (existing) {
+    state.kitchenStock[existing.id] = { ...existing, enough: false, quantity: 0, updatedAt };
+  }
+  saveState();
+  renderAll();
+  showToast(have ? `${catalog?.name || name} added to the pantry.` : `${catalog?.name || name} is back on the list.`);
+  return true;
+}
+
+function groceryRowMarkup({ item, ingredient, checked, have }) {
+  const link = safeLinkUrl(ingredient?.url) || walmartSearchUrl(item.name);
+  const saved = Boolean(safeLinkUrl(ingredient?.url));
+  const name = item.name.charAt(0).toUpperCase() + item.name.slice(1);
+  const perContainer = item.servingsPerContainer || ingredient?.servingsPerContainer;
+  const containers = perContainer && item.quantity ? Math.ceil(containersForServings(item.quantity, perContainer)) : 0;
+  // Shown, never subtracted: stock can be out of date, and a wrong grocery
+  // amount is worse than a redundant one.
+  const stocked = stockedFor(item.key, item.name);
+  const note = stocked && !have
+    ? `have ${kitchenStockAmountText(stocked)}`
+    : containers > 1 ? `${containers} ${pluralizeUnit("container", containers)}` : "";
+  const image = safeImageUrl(ingredient?.image);
+  const thumb = image
+    ? `<span class="grocery-row-thumb has-photo" style="background-image:url('${escapeHtml(image)}')" aria-hidden="true"></span>`
+    : `<span class="grocery-row-thumb" aria-hidden="true">${escapeHtml(name.charAt(0))}</span>`;
+  return `
+    <li class="grocery-row${stocked ? " is-stocked" : ""}" data-grocery-text="${escapeHtml(formatGroceryItem(item))}" data-checked="${checked}" data-have="${have}"
+      title="${escapeHtml(`For ${[...item.from].join(", ")}`)}">
+      <label class="grocery-row-check">
+        <input type="checkbox" data-grocery-key="${escapeHtml(item.key)}"${checked ? " checked" : ""} />
+        <span class="check-box" aria-hidden="true"></span>
+        ${thumb}
+        <span class="grocery-row-text">
+          <strong class="grocery-row-name">${escapeHtml(name)}</strong>
+          <span class="grocery-row-from"><b class="grocery-row-qty">${escapeHtml(groceryAmountText(item))}</b>${note ? ` · ${escapeHtml(note)}` : ""}</span>
+        </span>
+      </label>
+      ${checked
+        ? ""
+        : `<button class="grocery-row-have" type="button" data-grocery-have="${escapeHtml(item.key)}" data-grocery-name="${escapeHtml(ingredient?.name || name)}"
+            aria-pressed="${have}" aria-label="${escapeHtml(have ? `${name}: put back on the list` : `${name}: already have enough, add to the pantry`)}">${have ? "Need it" : "Have it"}</button>`}
+      <a class="grocery-row-link" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer"
+        aria-label="${escapeHtml(`${saved ? "Open the saved Walmart product for" : "Search Walmart for"} ${name}`)}" title="${saved ? "Open the saved Walmart product" : "Search Walmart"}">${icon("shopping-cart")}</a>
+    </li>`;
 }
 
 // The list covers this week and every later week with meals planned.
@@ -3200,31 +3507,31 @@ function renderGroceryHeader(mealCount) {
 
 function updateGroceryTally() {
   const rows = [...document.querySelectorAll("#grocery-list .grocery-row")];
-  const left = rows.filter((row) => row.dataset.checked !== "true").length;
+  const left = rows.filter((row) => row.dataset.checked !== "true" && row.dataset.have !== "true").length;
   const meals = Number(document.getElementById("groceries-view").dataset.meals || 0);
   document.getElementById("grocery-left").textContent = String(left);
   document.getElementById("grocery-left-label").textContent = `left to buy · from ${meals} meal${meals === 1 ? "" : "s"}`;
 }
 
-// Ticked-off groceries are a shopping-trip convenience, so they stay on this device.
-function groceryChecksKey() {
-  return `recipe-grocery-checks:${currentHouseholdId || "local"}:${activePlannerId || ""}`;
-}
-
+// Ticked-off groceries live on the planner, so everyone in the household
+// shopping from it sees the same checks.
 function groceryChecks() {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(groceryChecksKey()) || "[]"));
-  } catch (error) {
-    return new Set();
-  }
+  return new Set(ensureActivePlanner()?.groceryChecks || []);
 }
 
-function saveGroceryChecks(checks) {
-  try {
-    localStorage.setItem(groceryChecksKey(), JSON.stringify([...checks]));
-  } catch (error) {
-    // Checks still work for this visit when storage is unavailable.
-  }
+// One field and arrayUnion/arrayRemove rather than saveState(): two people
+// ticking items at the same time in the store must not overwrite each other.
+function saveGroceryCheck(key, checked) {
+  const planner = ensureActivePlanner();
+  if (!planner || !requireCloudWrite()) return false;
+  const checks = new Set(planner.groceryChecks || []);
+  if (checked) checks.add(key);
+  else checks.delete(key);
+  planner.groceryChecks = [...checks];
+  cloud.updateDoc(cloud.doc(cloud.db, "households", currentHouseholdId), {
+    [`planners.${planner.id}.groceryChecks`]: checked ? cloud.arrayUnion(key) : cloud.arrayRemove(key)
+  }).catch((error) => handleSyncError("Grocery check failed", error));
+  return true;
 }
 
 // "2 cups" for measured items, "x3" when the same item shows up in several recipes.
@@ -3446,13 +3753,14 @@ function isFavoriteRecipe(id) {
   return favoriteRecipeIds.has(String(id));
 }
 
-const heartIcon = icon("heart");
+// The Mocha theme swaps the heart for a bear face; CSS shows one of the two.
+const favoriteIcon = icon("heart", "favorite-heart") + icon("bear", "favorite-bear");
 
 function favoriteButtonMarkup(recipe, { withLabel = false } = {}) {
   const on = isFavoriteRecipe(recipe.id);
   const label = on ? `Remove ${recipe.name} from your favorites` : `Add ${recipe.name} to your favorites`;
   return `<button class="favorite-toggle${withLabel ? " secondary-button" : ""}" data-favorite-recipe="${escapeHtml(recipe.id)}" type="button"
-    aria-pressed="${on}" aria-label="${escapeHtml(label)}" title="${on ? "Favorited" : "Favorite"}">${heartIcon}${withLabel ? `<span>${on ? "Favorited" : "Favorite"}</span>` : ""}</button>`;
+    aria-pressed="${on}" aria-label="${escapeHtml(label)}" title="${on ? "Favorited" : "Favorite"}">${favoriteIcon}${withLabel ? `<span>${on ? "Favorited" : "Favorite"}</span>` : ""}</button>`;
 }
 
 async function toggleFavoriteRecipe(id) {
@@ -3615,7 +3923,7 @@ function renderMacros() {
     ${withData.length ? "" : '<p class="empty-state">Plan meals with saved ingredients to see how the week measures up.</p>'}`;
 
   const dashboard = document.getElementById("macro-dashboard");
-  dashboard.innerHTML = nutrientGroups
+  dashboard.innerHTML = (mealCount ? macroGapsMarkup(tracked, plates, settings) : "") + nutrientGroups
     .map((group) => {
       const rows = tracked
         .filter((item) => item.nutrient.group === group)
@@ -3630,6 +3938,69 @@ function renderMacros() {
     .join("");
 
   bindGoalEditors(dashboard);
+  dashboard.querySelectorAll("[data-open-recipe]").forEach((button) => {
+    button.addEventListener("click", () => {
+      openRecipeId = button.dataset.openRecipe;
+      showRecipesView();
+      window.scrollTo({ top: 0 });
+    });
+  });
+}
+
+// Vitamins and minerals the week falls short of, and the unplanned recipes that
+// would close most of that shortfall if added once. Sides come first, because a
+// veggie side is the natural fix; mains only fill the list when sides run out.
+function macroGapFillers(gaps, plates, settings, limit = 5) {
+  const planned = new Set(plates.map((recipe) => recipe.id));
+  return state.recipes
+    .filter((recipe) => !planned.has(recipe.id))
+    .map((recipe) => {
+      const macros = recipeMacros(recipe);
+      const helps = gaps
+        .map(({ nutrient, progress }) => ({
+          nutrient,
+          // Adding a recipe to the plan adds its whole batch, split like the rest.
+          closes: Math.min(1, macros[nutrient.key] / settings.people / (progress.range.min - progress.share))
+        }))
+        .filter((help) => help.closes >= 0.1)
+        .sort((a, b) => b.closes - a.closes);
+      return { recipe, helps, score: helps.reduce((sum, help) => sum + help.closes, 0) };
+    })
+    .filter((item) => item.helps.length)
+    .sort((a, b) => (b.recipe.category === "Side") - (a.recipe.category === "Side") || b.score - a.score)
+    .slice(0, limit);
+}
+
+function macroGapsMarkup(tracked, plates, settings) {
+  const gaps = tracked.filter(
+    ({ nutrient, progress }) => nutrient.group !== "Energy and macros" && progress.range.min != null && progress.share < progress.range.min
+  );
+  if (!gaps.length) return "";
+  const fillers = macroGapFillers(gaps, plates, settings);
+  const gapChips = gaps
+    .map(({ nutrient, progress }) => macroChip(escapeHtml(nutrient.short), `${Math.round(progress.percent)}%`))
+    .join("");
+  const fillerRows = fillers
+    .map(
+      ({ recipe, helps }) => `
+        <button class="macro-gap-recipe" data-open-recipe="${escapeHtml(recipe.id)}" type="button">
+          <span class="macro-gap-recipe-name">${escapeHtml(recipe.name)}</span>
+          <span class="macro-gap-recipe-meta">${[recipe.category, ...helps.map((help) => `${help.nutrient.short} +${Math.round(help.closes * 100)}% of gap`)]
+            .filter(Boolean)
+            .map(escapeHtml)
+            .join(" · ")}</span>
+          ${icon("chevron-right")}
+        </button>`
+    )
+    .join("");
+  return `
+    <section class="macro-group macro-gaps">
+      <h3>Fill the gaps</h3>
+      <div class="macro-row">${gapChips}</div>
+      ${fillers.length
+        ? `<div class="macro-gap-recipes">${fillerRows}</div>`
+        : '<p class="empty-state">No saved recipe adds enough of these yet. Fill in vitamins and minerals on your ingredients to get suggestions.</p>'}
+    </section>`;
 }
 
 let editingGoals = false;
@@ -4414,7 +4785,7 @@ function findKitchenStock(name) {
 // The stock entry a recipe ingredient draws from, if you actually have any.
 function stockedFor(key, name) {
   const entry = kitchenStockFor(key) || findKitchenStock(name);
-  return entry && entry.quantity > 0 ? entry : undefined;
+  return entry && (entry.enough || entry.quantity > 0) ? entry : undefined;
 }
 
 // What a recipe line actually consumes, in absolute terms: the same figure the
@@ -4448,6 +4819,7 @@ function ingredientStockStatus(item) {
   if (!usage || !(usage.quantity > 0)) return null;
   const entry = stockedFor(usage.key, usage.name);
   if (!entry) return "missing";
+  if (entry.enough) return "have";
 
   const needed = usage.unit === entry.unit
     ? usage.quantity
@@ -4458,7 +4830,7 @@ function ingredientStockStatus(item) {
 }
 
 function hasKitchenStock() {
-  return Object.values(state.kitchenStock || {}).some((entry) => entry.quantity > 0);
+  return Object.values(state.kitchenStock || {}).some((entry) => entry.enough || entry.quantity > 0);
 }
 
 // Cooking a recipe draws its ingredients down from the kitchen stock. Entries are
@@ -4477,6 +4849,8 @@ function deductRecipeFromStock(recipe) {
       skipped.push({ name: usage.name, reason: "not in stock" });
       return;
     }
+    // No amount is tracked, so there is nothing to draw down.
+    if (entry.enough) return;
 
     const amount = usage.unit === entry.unit
       ? usage.quantity
@@ -4520,6 +4894,7 @@ function describeStockDeduction({ used, skipped }) {
 }
 
 function kitchenStockAmountText(entry) {
+  if (entry.enough) return "enough";
   return amountParts(entry.quantity, entry.unit).text || formatQuantity(entry.quantity);
 }
 
@@ -4566,7 +4941,7 @@ function kitchenStockTile(entry) {
         ${visual}
         <span class="ingredient-tile-body">
           <strong>${escapeHtml(entry.name)}</strong>
-          <span class="kitchen-stock-amount">${escapeHtml(kitchenStockAmountText(entry))}</span>
+          <span class="kitchen-stock-amount">${entry.enough ? "Have enough" : escapeHtml(kitchenStockAmountText(entry))}</span>
           ${entry.note ? `<span class="kitchen-stock-note">${escapeHtml(entry.note)}</span>` : ""}
         </span>
       </span>
@@ -4610,7 +4985,7 @@ function ingredientTile(ingredient) {
       <strong>${escapeHtml(ingredient.name)}</strong>
       <span class="ingredient-tile-serving">${escapeHtml(formatAmountsInText(ingredient.serving))} per serving · ${formatQuantity(
         servingsPerContainer(ingredient)
-      )} per container</span>
+      )} per container${ingredient.price ? ` · <b class="ingredient-tile-price">${escapeHtml(currency.format(ingredient.price))}</b>` : ""}</span>
       <span class="ingredient-tile-macros nutrition-only">${macros}</span>
     </span>`;
 
@@ -5072,6 +5447,9 @@ function setupForms() {
       ...macros,
       ingredients,
       steps,
+      // Set from the recipe page's toggle, not the form, so editing keeps it.
+      ...(existingRecipe?.leftovers ? { leftovers: true } : {}),
+      ...(document.getElementById("recipe-author").value ? { authorUid: document.getElementById("recipe-author").value } : {}),
       notes: document.getElementById("recipe-notes").value.trim(),
       ...photo
     };
@@ -5224,6 +5602,7 @@ function setupForms() {
       servingsPerContainer: servingsPerContainer({
         servingsPerContainer: parseFractionInput(document.getElementById("ingredient-servings-per-container").value)
       }),
+      price: ingredientPrice({ price: document.getElementById("ingredient-price").value }),
       url: document.getElementById("ingredient-url").value.trim(),
       ...photo
     };
@@ -5265,8 +5644,10 @@ function setupForms() {
     const name = document.getElementById("kitchen-stock-name").value.trim();
     if (!name) return;
 
+    // A blank amount means "we have enough": no counting needed to add something.
     const quantityInput = document.getElementById("kitchen-stock-quantity");
-    if (!isValidQuantityInput(quantityInput.value)) {
+    const enough = !quantityInput.value.trim();
+    if (!enough && !isValidQuantityInput(quantityInput.value)) {
       quantityInput.setCustomValidity("Use a whole number or a fraction, like 2 or 1 1/2.");
       quantityInput.reportValidity();
       quantityInput.setCustomValidity("");
@@ -5285,9 +5666,10 @@ function setupForms() {
       id,
       key,
       name: catalogIngredient?.name || name,
-      quantity: roundTo(parseFractionInput(quantityInput.value), 4),
-      unit: normalizeMeasurementUnit(document.getElementById("kitchen-stock-unit").value),
+      quantity: enough ? 0 : roundTo(parseFractionInput(quantityInput.value), 4),
+      unit: enough ? "" : normalizeMeasurementUnit(document.getElementById("kitchen-stock-unit").value),
       note: document.getElementById("kitchen-stock-note").value.trim(),
+      enough,
       updatedAt: new Date().toISOString()
     };
 
@@ -5451,7 +5833,7 @@ function addRecipeStepRow(value = "", { after = null } = {}) {
       <!-- Outside the <label>: clicks inside a label can be redirected to its textarea,
            which closed the dropdown before a choice registered. -->
       <span class="recipe-step-tools">
-        <select class="recipe-step-tag" aria-label="Label the selected words as an ingredient"></select>
+        <select class="recipe-step-tag" aria-label="Label the selected words as an ingredient or link them to a recipe"></select>
         <span class="recipe-step-tag-hint"></span>
       </span>
     </div>
@@ -5604,7 +5986,8 @@ function bindStepIngredientTagger(row) {
     layer.scrollTop = textarea.scrollTop;
   };
 
-  const choiceFor = (target) => recipeFormLabelChoices().find((choice) => choice.value.toLowerCase() === target.toLowerCase());
+  const recipeChoices = () => stepRecipeLabelChoices(document.getElementById("recipe-form")?.dataset.editingId || "");
+  const choiceFor = (target) => [...recipeFormLabelChoices(), ...recipeChoices()].find((choice) => choice.value.toLowerCase() === target.toLowerCase());
 
   const setHint = (message) => {
     hint.textContent = message;
@@ -5625,14 +6008,16 @@ function bindStepIngredientTagger(row) {
     const options = (list) => list.map((choice) => optionMarkup(choice.value, choice.label)).join("");
     const groups = matches.length
       ? `<optgroup label="Best matches">${options(matches)}</optgroup>${others.length ? `<optgroup label="Other ingredients">${options(others)}</optgroup>` : ""}`
-      : options(others);
+      : others.length ? `<optgroup label="Ingredients">${options(others)}</optgroup>` : "";
+    const recipes = recipeChoices();
     select.innerHTML = [
-      optionMarkup("", choices.length ? "Label selection as..." : "Add an ingredient first"),
+      optionMarkup("", choices.length || recipes.length ? "Label selection as..." : "Add an ingredient first"),
       groups,
+      recipes.length ? `<optgroup label="Link to a recipe">${options(recipes)}</optgroup>` : "",
       touching ? optionMarkup(untagStepValue, `Remove label${touching > 1 ? "s" : ""}`) : ""
     ].join("");
     select.value = "";
-    select.disabled = !choices.length && !touching;
+    select.disabled = !choices.length && !recipes.length && !touching;
   };
 
   // The options are rebuilt while the words are being selected, never as the
@@ -5652,12 +6037,12 @@ function bindStepIngredientTagger(row) {
     const picked = textarea.value.slice(selection.start, selection.end).trim();
     const [current] = stepTagsTouching(tags(), selection.start, selection.end);
     if (picked) {
-      hint.innerHTML = `Labelling <mark class="recipe-step-selection">${escapeHtml(picked)}</mark> - choose an ingredient`;
+      hint.innerHTML = `Labelling <mark class="recipe-step-selection">${escapeHtml(picked)}</mark> - choose an ingredient or recipe`;
       hint.dataset.selection = "true";
     } else if (current) {
       const choice = choiceFor(current.target);
       const words = textarea.value.slice(current.start, current.end);
-      hint.innerHTML = `<mark class="recipe-step-selection">${escapeHtml(words)}</mark> is labelled ${escapeHtml(choice?.label || parseStepTagTarget(current.target).name)}`;
+      hint.innerHTML = `<mark class="recipe-step-selection">${escapeHtml(words)}</mark> ${stepTagRecipeId(current.target) ? "links to" : "is labelled"} ${escapeHtml(choice?.label || parseStepTagTarget(current.target).name)}`;
       hint.dataset.selection = "true";
     } else if (hint.dataset.selection) {
       setHint("");
@@ -5709,7 +6094,7 @@ function bindStepIngredientTagger(row) {
       }
       const kept = tags().filter((tag) => !(tag.start < end && tag.end > start));
       setTags([...kept, { start, end, target: choice }].sort((a, b) => a.start - b.start));
-      setHint(`Labelled as ${choiceFor(choice)?.label || parseStepTagTarget(choice).name}.`);
+      setHint(`${stepTagRecipeId(choice) ? "Linked to" : "Labelled as"} ${choiceFor(choice)?.label || parseStepTagTarget(choice).name}.`);
     }
 
     renderHighlights();
@@ -5820,7 +6205,7 @@ function stepLabelPopover() {
   popover.id = "step-label-popover";
   popover.className = "step-label-popover";
   popover.hidden = true;
-  popover.innerHTML = '<select aria-label="Label the selected words as an ingredient"></select>';
+  popover.innerHTML = '<select aria-label="Label the selected words as an ingredient or link them to a recipe"></select>';
   document.body.appendChild(popover);
   // Pressing the picker collapses the page selection; remember that it was us.
   popover.addEventListener("pointerdown", () => {
@@ -5881,8 +6266,9 @@ function updateStepLabelPopover() {
   while (from < to && /\s/.test(text[from])) from += 1;
   while (to > from && /\s/.test(text[to - 1])) to -= 1;
   const choices = recipeLabelChoices(recipe);
+  const recipeChoices = stepRecipeLabelChoices(recipe.id);
   const touching = stepTagsTouching(tags, from, to);
-  if (from === to || (!choices.length && !touching.length)) {
+  if (from === to || (!choices.length && !recipeChoices.length && !touching.length)) {
     hideStepLabelPopover();
     return;
   }
@@ -5900,7 +6286,8 @@ function updateStepLabelPopover() {
   select.innerHTML = [
     optionMarkup("", `Label "${picked.length > 24 ? `${picked.slice(0, 23)}…` : picked}" as...`),
     matches.length ? `<optgroup label="Best matches">${options(matches)}</optgroup>` : "",
-    others.length ? (matches.length ? `<optgroup label="Other ingredients">${options(others)}</optgroup>` : options(others)) : "",
+    others.length ? `<optgroup label="${matches.length ? "Other ingredients" : "Ingredients"}">${options(others)}</optgroup>` : "",
+    recipeChoices.length ? `<optgroup label="Link to a recipe">${recipeChoices.map((choice) => optionMarkup(choice.value, choice.label)).join("")}</optgroup>` : "",
     touching.length ? optionMarkup(untagStepValue, `Remove label${touching.length > 1 ? "s" : ""}`) : ""
   ].join("");
   select.value = "";
@@ -5929,7 +6316,8 @@ function applyStepLabel(choice) {
   } else {
     next = [...tags.filter((tag) => !(tag.start < to && tag.end > from)), { start: from, end: to, target: choice }]
       .sort((a, b) => a.start - b.start);
-    message = `Labelled as ${parseStepTagTarget(choice).name}`;
+    const linkedId = stepTagRecipeId(choice);
+    message = linkedId ? `Linked to ${recipeById(linkedId)?.name || "the recipe"}` : `Labelled as ${parseStepTagTarget(choice).name}`;
   }
 
   steps[target.index] = serializeStepTags(text, next);
@@ -5994,6 +6382,7 @@ function fillRecipeForm(recipe) {
   document.getElementById("recipe-category").value = recipe.category || "Dinner";
   document.getElementById("recipe-servings").value = Number(recipe.servings || 1);
   document.getElementById("recipe-notes").value = recipe.notes || "";
+  fillRecipeAuthorOptions(recipe.authorUid || "");
   clearRecipePhotoDraft();
   recipeDraftNutrition = null;
   recipeDraftImage = safeImageUrl(recipe.image);
@@ -6026,6 +6415,8 @@ function resetRecipeForm() {
   form.reset();
   delete form.dataset.editingId;
   document.getElementById("recipe-servings").value = 4;
+  // A new recipe is written by whoever is signed in.
+  fillRecipeAuthorOptions(cloud?.auth.currentUser?.uid || "");
   document.getElementById("recipe-ingredient-rows").replaceChildren();
   document.getElementById("recipe-step-rows").replaceChildren();
   addRecipeIngredientRow();
@@ -6063,11 +6454,14 @@ function recipeIngredientFormValue(item) {
   }
 
   const ingredient = state.ingredients[item.key] || item;
+  // A brand-new row starts as a bare count ("No unit"); saved rows without a
+  // measure keep meaning servings, as they always have.
+  const isNewRow = !item.key && !item.name;
   return {
     name: ingredient.name || "",
     quantity: Number(item.quantity || 1),
     // Normalized so legacy measures ("eggs") still match an option in the dropdown.
-    measure: normalizeMeasurementUnit(item.measure) || "serving"
+    measure: normalizeMeasurementUnit(item.measure) || (isNewRow ? countOnlyUnit : "serving")
   };
 }
 
@@ -6735,6 +7129,7 @@ function fillIngredientForm(ingredient) {
     document.getElementById(nutrientInputId(nutrient)).value = roundTo(Number(ingredient[nutrient.key] || 0), 2);
   });
   document.getElementById("ingredient-servings-per-container").value = formatQuantity(servingsPerContainer(ingredient));
+  document.getElementById("ingredient-price").value = ingredient.price ? ingredient.price.toFixed(2) : "";
   document.getElementById("ingredient-url").value = ingredient.url;
   clearIngredientPhotoDraft();
   ingredientDraftImage = ingredientImage(ingredient);
@@ -6750,7 +7145,7 @@ function fillKitchenStockForm(entry) {
   const form = document.getElementById("kitchen-stock-form");
   form.dataset.editingId = entry.id;
   document.getElementById("kitchen-stock-name").value = entry.name;
-  document.getElementById("kitchen-stock-quantity").value = formatQuantity(entry.quantity);
+  document.getElementById("kitchen-stock-quantity").value = entry.enough ? "" : formatQuantity(entry.quantity);
   const select = document.getElementById("kitchen-stock-unit");
   if (knownServingUnit(entry.unit)) select.value = entry.unit;
   document.getElementById("kitchen-stock-note").value = entry.note || "";
@@ -6770,7 +7165,7 @@ function resetKitchenStockForm() {
   if (!form) return;
   form.reset();
   delete form.dataset.editingId;
-  document.getElementById("kitchen-stock-quantity").value = "1";
+  document.getElementById("kitchen-stock-quantity").value = "";
   document.getElementById("kitchen-stock-unit").value = "piece";
   document.getElementById("kitchen-stock-cancel").hidden = true;
 }
@@ -6819,6 +7214,7 @@ function resetIngredientMacroInputs() {
     if (section) section.open = false;
   });
   document.getElementById("ingredient-servings-per-container").value = "1";
+  document.getElementById("ingredient-price").value = "";
   setServingInputs("1 g");
 }
 
@@ -6869,7 +7265,7 @@ function readNutrientInputs() {
 }
 
 function getGroceryTexts() {
-  return [...document.querySelectorAll('#grocery-list [data-grocery-text]:not([data-checked="true"])')].map((item) => item.dataset.groceryText);
+  return [...document.querySelectorAll('#grocery-list [data-grocery-text]:not([data-checked="true"]):not([data-have="true"])')].map((item) => item.dataset.groceryText);
 }
 
 function setupAuth() {
@@ -6890,6 +7286,51 @@ function setupAuth() {
     if (!currentInviteCode) return;
     await copyText(currentInviteCode);
     authEls.settingsHouseholdMessage.textContent = "Invite code copied.";
+  });
+  // A plain JSON copy of the ingredient index, for backups and for filling in
+  // nutrition outside the app.
+  document.getElementById("export-ingredients").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state.ingredients, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `ingredients-${dateKey(new Date())}.json`;
+    link.click();
+    // Revoking straight away can cancel the download in Safari.
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+  const importInput = document.getElementById("import-ingredients-file");
+  document.getElementById("import-ingredients").addEventListener("click", () => {
+    if (requireCloudWrite()) importInput.click();
+  });
+  importInput.addEventListener("change", async () => {
+    const file = importInput.files[0];
+    importInput.value = "";
+    if (!file) return;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      showToast("That file isn't valid JSON.", { tone: "error" });
+      return;
+    }
+    const changes = ingredientImportChanges(state.ingredients, data);
+    if (!changes.length) {
+      showToast("Nothing to change: that file matches your ingredients already.");
+      return;
+    }
+    const ingredientCount = new Set(changes.map((change) => change.key)).size;
+    const ok = await confirmAction({
+      title: "Import nutrition?",
+      message: `Update ${changes.length} values across ${ingredientCount} ingredients. Anything the file doesn't list stays as it is.`,
+      confirmLabel: "Import"
+    });
+    if (!ok || !requireCloudWrite()) return;
+    changes.forEach(({ key, field, value }) => {
+      state.ingredients[key][field] = value;
+    });
+    saveState();
+    renderAll();
+    showToast(`Updated ${changes.length} values across ${ingredientCount} ingredients.`);
   });
   document.getElementById("leave-household").addEventListener("click", leaveHousehold);
   document.getElementById("manage-planners").addEventListener("click", () => {
@@ -7128,6 +7569,8 @@ function subscribeToMembers(householdId) {
     householdMembers = snapshot.docs.map((memberDoc) => ({ uid: memberDoc.id, ...memberDoc.data() }));
     renderHouseholdMembers();
     renderPlannerDirectory();
+    // The open recipe's author line needs the members' names and photos.
+    if (openRecipeId) renderRecipes();
   }, () => {
     householdMembers = [];
     setMembersPlaceholder("Could not load the member list.");
@@ -7322,6 +7765,34 @@ function renderHouseholdMembers() {
 
 function memberName(member) {
   return member.displayName || "Household member";
+}
+
+// The editor's Author dropdown: household members, with the chosen author kept
+// even after they leave so saving doesn't quietly drop them.
+function fillRecipeAuthorOptions(selectedUid) {
+  const currentUid = cloud?.auth.currentUser?.uid;
+  const members = [...householdMembers].sort((a, b) => memberName(a).localeCompare(memberName(b)));
+  const known = members.some((member) => member.uid === selectedUid);
+  document.getElementById("recipe-author").innerHTML = [
+    optionMarkup("", "Not set", selectedUid || ""),
+    ...members.map((member) => optionMarkup(member.uid, memberName(member) + (member.uid === currentUid ? " (you)" : ""), selectedUid)),
+    // The member list may not have loaded yet, so an unknown signed-in author is "You".
+    selectedUid && !known ? optionMarkup(selectedUid, selectedUid === currentUid ? "You" : "Former member", selectedUid) : ""
+  ].join("");
+}
+
+// "Author: Sam" with Sam's photo, read from the member list so a changed name
+// or photo shows everywhere. Nothing shows when the author is unknown or gone.
+function recipeAuthorMarkup(recipe) {
+  const author = householdMembers.find((member) => member.uid === recipe.authorUid);
+  if (!author) return "";
+  const photo = safeImageUrl(author.photoUrl);
+  const name = memberName(author);
+  return `
+    <p class="recipe-author">
+      <span class="member-avatar${photo ? " has-photo" : ""}" aria-hidden="true">${photo ? `<img src="${escapeHtml(photo)}" alt="" />` : escapeHtml(memberInitials(name))}</span>
+      <span>Author: <strong>${escapeHtml(name)}</strong></span>
+    </p>`;
 }
 
 function openMemberProfile(member) {
