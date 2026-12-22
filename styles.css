@@ -4719,6 +4719,19 @@ input[type="checkbox"] {
   padding: 0 16px;
 }
 
+.grocery-day {
+  align-items: center;
+  color: var(--ink-soft);
+  display: flex;
+  font-size: 0.875rem;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.day-row-label .icon {
+  color: var(--accent);
+}
+
 .pill-select {
   display: inline-flex;
   position: relative;
@@ -4868,6 +4881,7 @@ input[type="checkbox"] {
 }
 
 #planner-view[data-has-planner="false"] .planner-footer .danger-text,
+#planner-view[data-has-planner="false"] .grocery-day,
 #planner-view[data-has-planner="false"] .week-bar {
   display: none;
 }

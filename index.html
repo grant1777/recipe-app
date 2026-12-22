@@ -41,7 +41,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Gloock&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261202-15" />
+    <link rel="stylesheet" href="styles.css?v=20261221-1" />
   </head>
   <body>
     <section class="auth-gate" id="signed-out-panel" aria-labelledby="login-title">
@@ -135,6 +135,11 @@
             <div>
               <h2 id="planner-title">This week</h2>
               <p class="view-subtitle"><span id="week-range">Week range</span> · <span id="week-progress-label">0 of 21 meals planned</span></p>
+              <div class="grocery-day">
+                <svg class="icon icon-shopping-cart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+                <label for="grocery-day">Groceries</label>
+                <span class="pill-select"><select id="grocery-day"></select></span>
+              </div>
             </div>
             <div class="planner-toolbar">
               <label class="pill-select" for="active-planner">
@@ -813,6 +818,6 @@
     <script src="firebase-config.js?v=20260825-5"></script>
     <script src="receipt-import.js?v=20261007-37"></script>
     <script src="icons.js?v=20261202-1"></script>
-    <script src="app.js?v=20261202-15"></script>
+    <script src="app.js?v=20261221-1"></script>
   </body>
 </html>

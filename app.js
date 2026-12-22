@@ -1,6 +1,10 @@
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const meals = ["Breakfast", "Lunch", "Dinner"];
-const TAKEOUT_PREFIX = "takeout:";
+// Restaurant meals are stored in a slot as "<prefix><restaurant name>".
+const restaurantMeals = {
+  "takeout:": { label: "Takeout", meta: "Pickup or delivery", emoji: "🥡", placeholder: "Where from?" },
+  "eating-out:": { label: "Eating out", meta: "At a restaurant", emoji: "🍽️", placeholder: "Where to?" }
+};
 const categoryOrder = ["Breakfast", "Lunch", "Dinner", "Protein", "Dessert", "Snack", "Side", "Drink"];
 const RECIPE_PHOTO_MAX_WIDTH = 720;
 const INGREDIENT_PHOTO_MAX_WIDTH = 480;
@@ -929,16 +933,17 @@ function recipesUsing(recipeId) {
   return state.recipes.filter((recipe) => recipe.id !== recipeId && recipe.ingredients?.some((item) => isSubRecipeRow(item) && item.recipeId === recipeId));
 }
 
+// "takeout:", "eating-out:", or "" when the slot isn't a restaurant meal.
+function takeoutPrefix(value) {
+  return Object.keys(restaurantMeals).find((prefix) => typeof value === "string" && value.startsWith(prefix)) || "";
+}
+
 function isTakeoutValue(value) {
-  return typeof value === "string" && value.startsWith(TAKEOUT_PREFIX);
+  return Boolean(takeoutPrefix(value));
 }
 
 function takeoutName(value) {
-  return isTakeoutValue(value) ? value.slice(TAKEOUT_PREFIX.length) : "";
-}
-
-function takeoutValue(name = "") {
-  return `${TAKEOUT_PREFIX}${name.trim()}`;
+  return isTakeoutValue(value) ? value.slice(takeoutPrefix(value).length) : "";
 }
 
 // ---- Leftovers ---------------------------------------------------------------
@@ -1362,7 +1367,8 @@ function slotSummary(value, plate = {}) {
   }
   if (isTakeoutValue(value)) {
     const name = takeoutName(value);
-    return { kind: "takeout", label: name || "Takeout", image: "", note: name ? "Takeout" : "" };
+    const { label, emoji } = restaurantMeals[takeoutPrefix(value)];
+    return { kind: "takeout", label: name || label, image: "", note: name ? label : "", emoji };
   }
   const recipe = value ? recipeById(value) : null;
   if (!recipe) return { kind: "empty", label: "", image: "", note: "" };
@@ -1372,7 +1378,7 @@ function slotSummary(value, plate = {}) {
 // A recipe without a photo shows its first letter so the square is never blank.
 function mealThumbMarkup(summary) {
   if (summary.image) return `<span class="meal-slot-thumb has-photo" style="background-image:url('${summary.image}')"></span>`;
-  const content = summary.kind === "takeout" ? "🥡"
+  const content = summary.kind === "takeout" ? summary.emoji
     : summary.kind === "recipe" || summary.kind === "plate" ? `<span class="meal-slot-initial">${escapeHtml(summary.label.trim().charAt(0).toUpperCase())}</span>`
     : "+";
   return `<span class="meal-slot-thumb" aria-hidden="true">${content}</span>`;
@@ -1412,8 +1418,9 @@ function openMealPicker(trigger) {
     .map((option) => {
       const value = option.value;
       if (!value) return { value, label: "Clear this meal", meta: "", thumb: `<span class="meal-slot-thumb" aria-hidden="true">${icon("x")}</span>` };
-      if (value === TAKEOUT_PREFIX) {
-        return { value, label: "Takeout", meta: "Eating out", thumb: '<span class="meal-slot-thumb" aria-hidden="true">🥡</span>' };
+      if (restaurantMeals[value]) {
+        const { label, meta, emoji } = restaurantMeals[value];
+        return { value, label, meta, thumb: `<span class="meal-slot-thumb" aria-hidden="true">${emoji}</span>` };
       }
       const recipe = recipeById(value);
       const summary = slotSummary(value);
@@ -1424,14 +1431,14 @@ function openMealPicker(trigger) {
         thumb: mealThumbMarkup(summary)
       };
     });
-  // "Build a plate" sits right after Takeout, above the recipes.
-  items.splice(items.findIndex((item) => item.value === TAKEOUT_PREFIX) + 1, 0, {
+  // "Build a plate" sits right after the restaurant meals, above the recipes.
+  items.splice(items.findLastIndex((item) => restaurantMeals[item.value]) + 1, 0, {
     value: PLATE_PICK,
     label: currentIsPlate ? "Edit plate" : "Build a plate",
     meta: "A protein, a veggie and a side",
     thumb: `<span class="meal-slot-thumb" aria-hidden="true">${icon("utensils")}</span>`
   });
-  const selectedValue = isTakeoutValue(current) ? TAKEOUT_PREFIX : currentIsPlate ? PLATE_PICK : current;
+  const selectedValue = takeoutPrefix(current) || (currentIsPlate ? PLATE_PICK : current);
 
   // ---- Plate draft: what the three fields hold until "Save plate". A meal that
   // already has a recipe starts with it as the protein.
@@ -1646,7 +1653,7 @@ function openMealPicker(trigger) {
   const choose = (value) => {
     if (value === PLATE_PICK) return showView("plate");
     closeMealPicker();
-    if (value === current || (value === TAKEOUT_PREFIX && isTakeoutValue(current))) return;
+    if (value === current || (value && value === takeoutPrefix(current))) return;
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   };
@@ -1785,7 +1792,7 @@ function mealSlotMarkup(day, meal, value, isToday = false, plate = {}) {
         class="takeout-name"
         type="text"
         aria-label="${day} ${meal} restaurant"
-        placeholder="Where from?"
+        placeholder="${takeout ? restaurantMeals[takeoutPrefix(value)].placeholder : ""}"
         data-day="${day}"
         data-meal="${meal}"
         value="${escapeHtml(takeoutName(value))}"
@@ -1809,6 +1816,11 @@ function renderPlanner() {
 
   grid.dataset.plannerMode = plannerMode;
   document.getElementById("planner-view").dataset.hasPlanner = String(Boolean(planner));
+
+  // The day name is stored on the week's plan, so the date follows from the week.
+  document.getElementById("grocery-day").innerHTML = optionMarkup("", "Not set") + days
+    .map((day, index) => optionMarkup(day, `${day.slice(0, 3)}, ${formatDayDate(addDays(selectedWeekStart, index))}`, plan.groceryDay))
+    .join("");
 
   if (!planner) {
     strip.innerHTML = "";
@@ -1859,6 +1871,7 @@ function renderPlanner() {
       const date = addDays(selectedWeekStart, index);
       const filled = filledCounts[index];
       const isToday = dateKey(date) === todayKey;
+      const isGroceryDay = plan.groceryDay === day;
       const slots = meals.map((meal) => mealSlotMarkup(day, meal, plan[day]?.[meal] || "", isToday, slotPlate(plan, day, meal))).join("");
       return `
         <article
@@ -1872,10 +1885,11 @@ function renderPlanner() {
             <div class="day-row-label" aria-hidden="true">
               <span class="day-row-number">${date.getDate()}</span>
               <span class="day-row-name">${isToday ? "Today" : day.slice(0, 3)}</span>
+              ${isGroceryDay ? icon("shopping-cart") : ""}
             </div>
             <div class="day-column-title">
               <h3>${isToday ? '<span class="day-today-prefix">Today, </span>' : ""}${day}</h3>
-              <span class="day-date">${formatDayDate(date)}</span>
+              <span class="day-date">${formatDayDate(date)}${isGroceryDay ? " · Groceries" : ""}</span>
             </div>
             <span class="day-badge" data-complete="${filled === meals.length}"><span class="day-badge-short">${filled}/${meals.length}</span><span class="day-badge-long">${filled} of ${meals.length} planned</span></span>
           </header>
@@ -1907,7 +1921,7 @@ function renderPlanner() {
       }
       const slot = select.closest(".meal-slot");
       const nameInput = slot?.querySelector(".takeout-name");
-      const value = select.value === TAKEOUT_PREFIX ? takeoutValue(nameInput?.value || "") : select.value;
+      const value = restaurantMeals[select.value] ? select.value + (nameInput?.value || "").trim() : select.value;
       const plan = getCurrentPlan();
       // Picking a recipe, takeout or nothing replaces a plate that was there.
       setSlotPlate(plan, select.dataset.day, select.dataset.meal, {});
@@ -1935,7 +1949,7 @@ function renderPlanner() {
         renderAll();
         return;
       }
-      getCurrentPlan()[input.dataset.day][input.dataset.meal] = takeoutValue(input.value);
+      getCurrentPlan()[input.dataset.day][input.dataset.meal] = input.closest(".meal-slot").querySelector("select").value + input.value.trim();
       saveState();
       renderAll();
     });
@@ -2047,7 +2061,7 @@ function plannerRecipeOptionList(selectedId) {
 function recipeOptions(selectedId = "") {
   return [
     '<option value="">Choose a recipe</option>',
-    `<option value="${TAKEOUT_PREFIX}" ${isTakeoutValue(selectedId) ? "selected" : ""}>Takeout</option>`,
+    ...Object.entries(restaurantMeals).map(([prefix, { label }]) => optionMarkup(prefix, label, takeoutPrefix(selectedId))),
     ...plannerRecipeOptionList(selectedId)
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -5760,6 +5774,14 @@ function setupForms() {
     renderIngredientPhotoPreview();
   });
 
+  document.getElementById("grocery-day").addEventListener("change", (event) => {
+    if (requireCloudWrite()) {
+      getCurrentPlan().groceryDay = event.target.value;
+      saveState();
+    }
+    renderPlanner();
+  });
+
   document.getElementById("clear-week").addEventListener("click", () => {
     if (!requireCloudWrite()) return;
     const planner = activePlanner();
@@ -8590,6 +8612,7 @@ function updateDataControls() {
     "#week-grid .meal-slot-open",
     "#week-grid input",
     "#clear-week",
+    "#grocery-day",
     "#recipe-form input",
     "#recipe-form select",
     "#recipe-form textarea",
@@ -8630,7 +8653,7 @@ function updateDataControls() {
   ];
 
   document.querySelectorAll(selectors.join(",")).forEach((element) => {
-    const needsPlanner = element.matches("#week-grid select, #week-grid .meal-slot-open, #clear-week");
+    const needsPlanner = element.matches("#week-grid select, #week-grid .meal-slot-open, #clear-week, #grocery-day");
     const receiptBusy = element.closest("#stock-receipt-import")?.getAttribute("aria-busy") === "true";
     element.disabled = disabled || receiptBusy || (needsPlanner && !activePlanner());
   });
