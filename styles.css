@@ -10586,3 +10586,8 @@ input[type="checkbox"] {
     flex: 1;
   }
 }
+
+/* First row of its card, so it needs no divider above it. */
+#settings-view .settings-section > .access-invite {
+  border-top: 0;
+}

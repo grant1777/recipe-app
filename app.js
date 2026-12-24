@@ -7725,6 +7725,7 @@ function setupAuth() {
     renderAll();
     showToast(`Updated ${changes.length} values across ${ingredientCount} ingredients.`);
   });
+  document.getElementById("invite-to-app").addEventListener("click", () => void inviteToApp());
   document.getElementById("leave-household").addEventListener("click", leaveHousehold);
   document.getElementById("manage-planners").addEventListener("click", () => {
     renderPlannerDirectory();
@@ -8060,6 +8061,29 @@ function accessUserMarkup(user, action) {
       <span><strong>${escapeHtml(accessUserLabel(user))}</strong><small>${escapeHtml(detail)}</small></span>
       ${button}
     </div>`;
+}
+
+// Access is granted to an account, which doesn't exist until its owner signs in, so
+// an invite is the app's link; their request then appears here to approve.
+async function inviteToApp() {
+  const url = new URL(appBasePath, window.location.origin).href;
+  const text = "Join me on Recipe Planner. Open the link and sign in with GitHub, then I'll approve you.";
+  // Phones get their share sheet (Messages, WhatsApp...); on a computer copying is handier.
+  if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+    try {
+      await navigator.share({ title: "Recipe Planner", text, url });
+      return;
+    } catch (error) {
+      // Closing the share sheet is a choice, not a failure.
+      if (error.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    showToast("Invite copied. Paste it into a message.");
+  } catch (error) {
+    showToast(`Couldn't copy the invite. Send them this link: ${url}`, { tone: "error" });
+  }
 }
 
 async function approveAccessRequest(uid) {

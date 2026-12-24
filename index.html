@@ -41,7 +41,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Gloock&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261224-2" />
+    <link rel="stylesheet" href="styles.css?v=20261224-3" />
   </head>
   <body>
     <section class="auth-gate" id="signed-out-panel" aria-labelledby="login-title">
@@ -717,6 +717,13 @@
                   <h3 id="access-management-title">Database access</h3>
                   <p class="profile-hint">Only approved Firebase accounts can use household data or upload images.</p>
                 </div>
+                <div class="settings-export access-invite">
+                  <div>
+                    <strong>Invite someone</strong>
+                    <p class="profile-hint">Send them the app link. After they sign in, approve them below.</p>
+                  </div>
+                  <button class="primary-button" id="invite-to-app" type="button">Invite</button>
+                </div>
                 <h4>Waiting for approval</h4>
                 <div class="access-user-list" id="access-request-list"><p class="profile-hint">No one is waiting. People show up here after they sign in to the app for the first time.</p></div>
                 <h4>Approved users</h4>
@@ -849,6 +856,6 @@
     <script src="firebase-config.js?v=20260825-5"></script>
     <script src="receipt-import.js?v=20261007-37"></script>
     <script src="icons.js?v=20261224-1"></script>
-    <script src="app.js?v=20261224-3"></script>
+    <script src="app.js?v=20261224-4"></script>
   </body>
 </html>
