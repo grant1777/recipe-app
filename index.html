@@ -64,6 +64,17 @@
       </div>
     </section>
 
+    <!-- Between signing in and the next screen, so a slow or failed start is never a blank page. -->
+    <section class="auth-gate" id="startup-panel" aria-labelledby="startup-title" hidden>
+      <div class="login-panel">
+        <p class="eyebrow">Signed in with GitHub</p>
+        <h1 id="startup-title">Recipe Planner</h1>
+        <p id="startup-message" aria-live="polite"></p>
+        <button class="primary-button full-button" id="startup-retry" type="button">Try again</button>
+        <button class="light-button full-button" id="startup-sign-out" type="button">Sign out</button>
+      </div>
+    </section>
+
     <section class="auth-gate" id="household-panel" aria-labelledby="household-setup-title" hidden>
       <div class="login-panel household-setup-panel">
         <p class="eyebrow">Signed in with GitHub</p>
@@ -856,6 +867,6 @@
     <script src="firebase-config.js?v=20260825-5"></script>
     <script src="receipt-import.js?v=20261007-37"></script>
     <script src="icons.js?v=20261224-1"></script>
-    <script src="app.js?v=20261224-4"></script>
+    <script src="app.js?v=20261224-5"></script>
   </body>
 </html>

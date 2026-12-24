@@ -537,6 +537,7 @@ async function handleAuthChange(user) {
   authEls.accessPending.hidden = true;
 
   if (!user) {
+    hideStartup();
     state = createSignedOutState();
     authEls.signedOut.hidden = false;
     authEls.householdPanel.hidden = true;
@@ -556,6 +557,7 @@ async function handleAuthChange(user) {
   authEls.accountEmail.textContent = user.email || user.displayName || "GitHub account";
   void applyStoredProfileLabel(user);
   setAccountStatus("checking", "Signed in", "Finding your household...");
+  showStartup("Finding your household...");
   setAuthMessage("");
 
   try {
@@ -596,6 +598,7 @@ async function submitAccessRequest(user) {
 }
 
 function showAccessPending(user) {
+  hideStartup();
   authEls.signedOut.hidden = true;
   authEls.householdPanel.hidden = true;
   authEls.appShell.hidden = true;
@@ -635,6 +638,7 @@ function applyNutritionVisibility() {
 }
 
 function showHouseholdSetup(user) {
+  hideStartup();
   authEls.householdAccount.textContent = `Signed in as ${user.email || user.displayName || "GitHub account"}. Create a household or join with an invite code.`;
   authEls.householdPanel.hidden = false;
   authEls.appShell.hidden = true;
@@ -648,6 +652,7 @@ function subscribeToHousehold(householdId) {
   authEls.householdPanel.hidden = true;
   authEls.appShell.hidden = true;
   authEls.syncStatus.textContent = "Loading household";
+  showStartup("Loading your household...");
 
   subscribeToMembers(householdId);
 
@@ -673,6 +678,7 @@ function subscribeToHousehold(householdId) {
       void ensureShortInviteCode(householdId);
     }
     cloudDataLoaded = true;
+    hideStartup();
     authEls.appShell.hidden = false;
     authEls.signedIn.hidden = false;
 
@@ -691,6 +697,7 @@ function subscribeToHousehold(householdId) {
     if (syncState === "synced") queueRecipePublish();
   }, (error) => {
     cloudDataLoaded = false;
+    hideStartup();
     authEls.appShell.hidden = true;
     authEls.householdPanel.hidden = false;
     setHouseholdControlsDisabled(false);
@@ -699,7 +706,20 @@ function subscribeToHousehold(householdId) {
   });
 }
 
+function showStartup(message, { failed = false } = {}) {
+  document.getElementById("startup-panel").hidden = false;
+  document.getElementById("startup-message").textContent = message;
+  document.getElementById("startup-retry").hidden = !failed;
+  document.getElementById("startup-sign-out").hidden = !failed;
+}
+
+function hideStartup() {
+  document.getElementById("startup-panel").hidden = true;
+}
+
 function handleSyncError(prefix, error) {
+    // Before the app is on screen, the status lines below are hidden with it.
+    if (!document.getElementById("startup-panel").hidden) showStartup(`${prefix}: ${error.message}`, { failed: true });
     authEls.syncStatus.textContent = "Sync error";
     setAccountStatus("error", "Sync error", "Firebase could not save data");
     setAuthMessage(`${prefix}: ${error.message}`);
@@ -7766,6 +7786,11 @@ function setupAuth() {
   document.getElementById("settings-sign-out").addEventListener("click", async () => {
     if (!cloud) return;
     closeSettings();
+    await cloud.signOut(cloud.auth);
+  });
+  document.getElementById("startup-retry").addEventListener("click", () => window.location.reload());
+  document.getElementById("startup-sign-out").addEventListener("click", async () => {
+    if (!cloud) return;
     await cloud.signOut(cloud.auth);
   });
   document.getElementById("setup-sign-out").addEventListener("click", async () => {

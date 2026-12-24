@@ -45,10 +45,11 @@ service cloud.firestore {
         && request.resource.data.email.size() <= 254
         && request.resource.data.displayName.size() <= 100
         && (
+          // Not checked for email_verified: Firebase reports GitHub emails as
+          // unverified, so requiring it refused every request. The email must
+          // still be the account's own, and the admin approves each person.
           (
             'email' in request.auth.token
-            && 'email_verified' in request.auth.token
-            && request.auth.token.email_verified == true
             && request.resource.data.email == request.auth.token.email
           )
           || (!('email' in request.auth.token) && request.resource.data.email == '')
