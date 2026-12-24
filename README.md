@@ -38,7 +38,7 @@ window.firebaseConfig = {
 };
 ```
 
-The membership rules in `firestore.rules` allow users to access only a household they created or joined with its private invite code.
+The membership rules in `firestore.rules` allow users to access only a household they created or joined with its private invite code. The one exception is `sharedRecipes/{householdId}`: a copy of each household's recipes that every approved user can read, so households can add each other's recipes. A household can turn this off in **Settings > Household**. Publish the rules again after changing them.
 
 ## Ingredient index
 

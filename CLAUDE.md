@@ -63,6 +63,11 @@ Ingredients tab resets the ingredient form.
 - Ingredients are keyed by `ingredientKey(name)`. Recipe ingredient rows reference
   them by `key`. Steps can carry labels written as `{{Ingredient#n|words}}`
   (`parseStepTags`, `serializeStepTags`, `highlightIngredientMentions`).
+- Recipes are per household, and new households start with none. Each household's app
+  also publishes `sharedRecipes/{householdId}` (recipes, the ingredients they use, a
+  label made of member names) for the "Other households" page (`/recipes/other-households`),
+  unless `households/{id}.shareRecipes` is `false`. Adding one copies it with new ids and
+  a `copiedFrom` field. The household doc itself must stay private (it holds the invite token).
 - Photos are uploaded to Storage under `households/{id}/{kind}/{id}.ext`, 2 MB max.
 
 ## Conventions

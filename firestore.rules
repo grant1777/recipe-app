@@ -76,6 +76,21 @@ service cloud.firestore {
       allow read, create, update: if approvedUser() && request.auth.uid == userId;
     }
 
+    // A read-only copy of each household's recipes, for the "Other households"
+    // page. Any approved user can read them; the household document stays private.
+    match /sharedRecipes/{householdId} {
+      allow read: if approvedUser();
+
+      allow create, update: if isHouseholdMember(householdId)
+        && request.resource.data.keys().hasOnly(['householdName', 'recipes', 'ingredients'])
+        && request.resource.data.householdName is string
+        && request.resource.data.householdName.size() <= 120
+        && request.resource.data.recipes is list
+        && request.resource.data.ingredients is map;
+
+      allow delete: if isHouseholdMember(householdId);
+    }
+
     match /households/{householdId} {
       allow create: if approvedUser()
         && request.resource.data.ownerUid == request.auth.uid

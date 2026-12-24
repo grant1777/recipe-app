@@ -10391,7 +10391,7 @@ input[type="checkbox"] {
 }
 
 /* ---- Prices -------------------------------------------------------------------
-   A recipe card shows its cost a serving on the photo; the recipe page shows each
+   A recipe card shows its total cost on the photo; the recipe page shows each
    line's share and the total under the list. */
 .recipe-price-tag {
   backdrop-filter: blur(8px);
@@ -10408,12 +10408,6 @@ input[type="checkbox"] {
   padding: 5px 9px;
   position: absolute;
   white-space: nowrap;
-}
-
-.recipe-price-tag small {
-  color: var(--muted);
-  font-size: 0.7rem;
-  font-weight: 500;
 }
 
 /* Prices and stock flags take extra columns after the name instead of wrapping. */
@@ -10450,4 +10444,145 @@ input[type="checkbox"] {
 .ingredient-tile-price {
   color: var(--accent);
   font-weight: 700;
+}
+
+/* ---- Recipes from other households --------------------------------------------- */
+#open-shared-recipes {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.shared-recipes-header {
+  align-items: flex-end;
+}
+
+/* The recipe scrolls; the buttons under it stay in reach. */
+.shared-recipe-dialog {
+  max-height: calc(100dvh - 32px);
+  max-width: 560px;
+  overflow: hidden;
+  padding: 0;
+}
+
+.shared-recipe-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.shared-recipe-body {
+  display: grid;
+  gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.shared-recipe-body h2,
+.shared-recipe-body h3 {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.shared-recipe-photo {
+  border-radius: 20px;
+  height: 200px;
+  overflow: hidden;
+}
+
+.shared-recipe-photo[data-image-error="true"] {
+  display: none;
+}
+
+.shared-recipe-photo img {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.shared-recipe-notes {
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+.shared-recipe-ingredients {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shared-recipe-ingredients li {
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 84px minmax(0, 1fr);
+  padding: 8px 0;
+}
+
+.shared-recipe-steps {
+  display: grid;
+  gap: 10px;
+  line-height: 1.5;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.shared-recipe-dialog .profile-dialog-actions {
+  border-top: 1px solid var(--line);
+  padding: 14px 24px;
+}
+
+@media (max-width: 680px) {
+  /* Sits beside the round New button in the page's top corner. */
+  #open-shared-recipes {
+    height: 42px;
+    justify-content: center;
+    min-height: 0;
+    padding: 0;
+    position: absolute;
+    right: 122px;
+    top: calc(18px + env(safe-area-inset-top));
+    width: 42px;
+    z-index: 30;
+  }
+
+  #open-shared-recipes .wide-label {
+    display: none;
+  }
+
+  #open-shared-recipes .icon {
+    height: 18px;
+    width: 18px;
+  }
+
+  .recipes-header > div:first-child {
+    padding-right: 160px;
+  }
+
+  #shared-recipes-title {
+    font-size: 1.9rem;
+    margin-top: 10px;
+    white-space: nowrap;
+  }
+
+  .shared-recipes-header {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shared-recipes-header .recipe-search {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  #settings-view #household-settings > .settings-toggle {
+    padding-block: 14px;
+  }
+
+  .shared-recipe-dialog .profile-dialog-actions > button {
+    flex: 1;
+  }
 }

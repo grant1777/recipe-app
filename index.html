@@ -41,7 +41,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Gloock&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261221-1" />
+    <link rel="stylesheet" href="styles.css?v=20261224-2" />
   </head>
   <body>
     <section class="auth-gate" id="signed-out-panel" aria-labelledby="login-title">
@@ -180,6 +180,7 @@
                 <span class="visually-hidden">Search recipes</span>
                 <input id="recipe-search" type="search" placeholder="Search recipes or ingredients" autocomplete="off" />
               </label>
+              <button class="secondary-button" id="open-shared-recipes" type="button" aria-label="Recipes from other households" title="Recipes from other households"><svg class="icon icon-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="wide-label"> Other households</span></button>
               <button class="primary-button" id="open-recipe-editor" type="button" aria-label="New recipe">
                 <span class="wide-label"><svg class="icon icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg> New recipe</span>
                 <span class="narrow-label"><svg class="icon icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg> New</span>
@@ -190,6 +191,21 @@
           <div class="recipe-filters" id="recipe-filters"></div>
           <div class="recipe-catalogue" id="recipe-catalogue"></div>
           <article class="recipe-detail-page" id="recipe-detail" hidden></article>
+        </section>
+
+        <section class="view" id="shared-recipes-view" aria-labelledby="shared-recipes-title">
+          <div class="view-header shared-recipes-header">
+            <div>
+              <button class="back-link" id="close-shared-recipes" type="button"><svg class="icon icon-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> <span class="back-link-label">Your recipes</span></button>
+              <h2 id="shared-recipes-title">Other households</h2>
+            </div>
+            <label class="recipe-search" for="shared-recipe-search">
+              <span class="visually-hidden">Search other households' recipes</span>
+              <input id="shared-recipe-search" type="search" placeholder="Search recipes or ingredients" autocomplete="off" />
+            </label>
+          </div>
+          <div class="recipe-filters" id="shared-recipe-filters" hidden></div>
+          <div class="recipe-catalogue" id="shared-recipe-list" aria-live="polite"></div>
         </section>
 
         <section class="view" id="recipe-editor-view" aria-labelledby="recipe-editor-title">
@@ -669,6 +685,13 @@
                   <button class="primary-button" id="copy-household-code" type="button" aria-label="Copy invite code">Copy<span class="wide-label"> invite code</span></button>
                 </div>
                 <p id="settings-household-message" class="auth-message" aria-live="polite"></p>
+                <label class="settings-toggle" for="share-recipes">
+                  <span>
+                    <strong>Share recipes with other households</strong>
+                    <small>They can view your recipes and add copies. Your pantry and plans stay private.</small>
+                  </span>
+                  <input id="share-recipes" type="checkbox" role="switch" checked />
+                </label>
                 <div class="settings-export">
                   <div>
                     <strong>Ingredient nutrition</strong>
@@ -695,7 +718,7 @@
                   <p class="profile-hint">Only approved Firebase accounts can use household data or upload images.</p>
                 </div>
                 <h4>Waiting for approval</h4>
-                <div class="access-user-list" id="access-request-list"><p class="profile-hint">No pending requests.</p></div>
+                <div class="access-user-list" id="access-request-list"><p class="profile-hint">No one is waiting. People show up here after they sign in to the app for the first time.</p></div>
                 <h4>Approved users</h4>
                 <div class="access-user-list" id="approved-user-list"><p class="profile-hint">Loading approved users...</p></div>
                 <p id="access-management-message" class="auth-message" aria-live="polite"></p>
@@ -788,6 +811,14 @@
       </form>
     </dialog>
 
+    <dialog class="profile-dialog shared-recipe-dialog" id="shared-recipe-dialog" aria-labelledby="shared-recipe-title">
+      <div class="shared-recipe-body" id="shared-recipe-body"></div>
+      <div class="profile-dialog-actions">
+        <button class="secondary-button" id="close-shared-recipe" type="button">Close</button>
+        <button class="primary-button" id="add-shared-recipe" type="button">Add recipe</button>
+      </div>
+    </dialog>
+
     <dialog class="profile-dialog cook-dialog" id="cook-dialog" aria-labelledby="cook-dialog-title">
       <div class="planner-dialog-content">
         <div>
@@ -817,7 +848,7 @@
     </dialog>
     <script src="firebase-config.js?v=20260825-5"></script>
     <script src="receipt-import.js?v=20261007-37"></script>
-    <script src="icons.js?v=20261202-1"></script>
-    <script src="app.js?v=20261221-1"></script>
+    <script src="icons.js?v=20261224-1"></script>
+    <script src="app.js?v=20261224-3"></script>
   </body>
 </html>

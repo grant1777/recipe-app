@@ -52,48 +52,6 @@ const recipeFallbackPhotos = new Map([
   ["thai curry", "thai-curry"]
 ]);
 
-const starterRecipes = [
-  {
-    id: crypto.randomUUID(),
-    name: "Turkey Taco Bowls",
-    category: "Dinner",
-    servings: 4,
-    calories: 520,
-    protein: 38,
-    carbs: 55,
-    fat: 18,
-    ingredients: ["1 lb ground turkey", "2 cup cooked rice", "1 can black beans", "1 cup salsa", "2 avocado"],
-    steps: ["Brown the ground turkey in a skillet.", "Divide the cooked rice and black beans between bowls.", "Top with salsa and avocado."],
-    notes: "Add lettuce, hot sauce, or Greek yogurt after reheating."
-  },
-  {
-    id: crypto.randomUUID(),
-    name: "Greek Yogurt Parfaits",
-    category: "Breakfast",
-    servings: 2,
-    calories: 310,
-    protein: 24,
-    carbs: 42,
-    fat: 7,
-    ingredients: ["2 cup Greek yogurt", "1 cup berries", "0.5 cup granola", "2 tbsp honey"],
-    steps: ["Divide the Greek yogurt between two glasses.", "Layer with berries and granola.", "Drizzle with honey before serving."],
-    notes: "Keep granola separate until serving."
-  },
-  {
-    id: crypto.randomUUID(),
-    name: "Chocolate Mug Cake",
-    category: "Dessert",
-    servings: 1,
-    calories: 390,
-    protein: 9,
-    carbs: 52,
-    fat: 16,
-    ingredients: ["4 tbsp flour", "2 tbsp cocoa powder", "2 tbsp sugar", "3 tbsp milk", "1 tbsp oil"],
-    steps: ["Mix the flour, cocoa powder, and sugar in a mug.", "Stir in the milk and oil until smooth.", "Microwave until the center is just set."],
-    notes: "Microwave 70 to 90 seconds."
-  }
-];
-
 // Every nutrient is a daily range for one person: `min` is the floor worth
 // reaching, `max` the ceiling worth staying under. Either can be null when there
 // is no meaningful bound. You can override both per nutrient on the Macros tab.
@@ -317,17 +275,6 @@ function blankPlan() {
   return Object.fromEntries(days.map((day) => [day, Object.fromEntries(meals.map((meal) => [meal, ""]))]));
 }
 
-function createInitialState() {
-  return {
-    recipes: starterRecipes,
-    ingredients: {},
-    kitchenStock: {},
-    stockReceiptImports: [],
-    nutrition: defaultNutritionSettings(),
-    planners: {}
-  };
-}
-
 function createSignedOutState() {
   return {
     recipes: [],
@@ -344,7 +291,8 @@ function normalizeState(value) {
   const legacyPlans = value?.plans && typeof value.plans === "object" ? { ...value.plans } : {};
   if (value?.plan && !Object.keys(legacyPlans).length) legacyPlans[dateKey(selectedWeekStart)] = value.plan;
   const normalized = {
-    recipes: Array.isArray(value?.recipes) ? value.recipes : starterRecipes,
+    // A new household starts empty; its recipes are the ones its members add.
+    recipes: Array.isArray(value?.recipes) ? value.recipes : [],
     planners: normalizePlanners(value?.planners, legacyPlans, Boolean(value?.plan || Object.keys(legacyPlans).length)),
     ingredients: normalizeIngredientCatalog(ingredientSource),
     kitchenStock: normalizeKitchenStock(value?.kitchenStock),
@@ -540,6 +488,8 @@ async function initializeCloud() {
       collection: firestoreModule.collection,
       writeBatch: firestoreModule.writeBatch,
       getDoc: firestoreModule.getDoc,
+      getDocs: firestoreModule.getDocs,
+      deleteDoc: firestoreModule.deleteDoc,
       setDoc: firestoreModule.setDoc,
       updateDoc: firestoreModule.updateDoc,
       arrayUnion: firestoreModule.arrayUnion,
@@ -577,6 +527,7 @@ async function handleAuthChange(user) {
   hideNutritionPreference = false;
   personalNutrition = defaultPersonalNutrition();
   favoriteRecipeIds = new Set();
+  clearSharedRecipes();
   applyNutritionVisibility();
   unsubscribeCloudState?.();
   unsubscribeCloudState = null;
@@ -709,6 +660,8 @@ function subscribeToHousehold(householdId) {
 
     const household = snapshot.data();
     householdOwnerUid = household.ownerUid || null;
+    householdSharesRecipes = household.shareRecipes !== false;
+    syncRecipeSharingControl();
     subscribeToAccessManagement();
     renderHouseholdMembers();
     state = normalizeState(household);
@@ -735,6 +688,7 @@ function subscribeToHousehold(householdId) {
     );
     renderAll();
     applyPendingRoute();
+    if (syncState === "synced") queueRecipePublish();
   }, (error) => {
     cloudDataLoaded = false;
     authEls.appShell.hidden = true;
@@ -1238,6 +1192,7 @@ function routeForCurrentView() {
     const id = document.getElementById("recipe-form").dataset.editingId;
     return id ? `recipes/${recipeRouteSlug(id)}/edit` : "recipes/new";
   }
+  if (view === "shared-recipes") return "recipes/other-households";
   if (view === "recipes" && openRecipeId) return `recipes/${recipeRouteSlug(openRecipeId)}`;
   return viewSlugs[view] || "plan";
 }
@@ -1270,6 +1225,7 @@ function applyRoute(route) {
 
   if (view === "recipes") {
     if (id === "new") return showRecipeEditor();
+    if (id === "other-households") return showSharedRecipesView();
     const recipe = id ? recipeBySlug(id) : null;
     if (recipe && action === "edit") return showRecipeEditor(recipe);
     openRecipeId = recipe ? recipe.id : null;
@@ -2315,7 +2271,7 @@ function recipeCatalogueCard(recipe, planCount = 0) {
       <button class="recipe-catalogue-card${coverage.ready ? " is-ready" : ""}" data-open-recipe="${escapeHtml(recipe.id)}" type="button">
         ${recipeCatalogueVisual(recipe, planCount)}
         ${planCount ? `<span class="visually-hidden">Planned ${planCount} time${planCount === 1 ? "" : "s"} this month.</span>` : ""}
-        ${recipeServingPrice(recipe) ? `<span class="visually-hidden">${escapeHtml(recipeServingPrice(recipe))} a serving.</span>` : ""}
+        ${recipeTotalPrice(recipe) ? `<span class="visually-hidden">${escapeHtml(recipeTotalPrice(recipe))} total.</span>` : ""}
         ${unlinkedIngredientAlert(recipe)}
         <strong class="recipe-catalogue-name">${escapeHtml(recipe.name)}</strong>
         ${recipeStatusMarkup(recipe, coverage)}
@@ -2357,17 +2313,17 @@ function stockCoverageBadge(coverage) {
   return `<span class="stock-pill">${coverage.have} of ${coverage.total} in stock</span>`;
 }
 
-// Per serving, so recipes of different sizes compare; "+" means some lines have no price.
-function recipeServingPrice(recipe) {
+// Cost of the whole recipe; "+" means some lines have no price.
+function recipeTotalPrice(recipe) {
   const cost = recipeCost(recipe);
   if (!(cost.total > 0)) return "";
-  return `${priceText(cost.total / Math.max(Number(recipe.servings) || 1, 1))}${cost.unpriced ? "+" : ""}`;
+  return `${priceText(cost.total)}${cost.unpriced ? "+" : ""}`;
 }
 
 function recipeCatalogueVisual(recipe, planCount = 0) {
   const image = recipeImage(recipe);
-  const servingPrice = recipeServingPrice(recipe);
-  const price = servingPrice ? `<span class="recipe-price-tag">${escapeHtml(servingPrice)}<small>/serving</small></span>` : "";
+  const totalPrice = recipeTotalPrice(recipe);
+  const price = totalPrice ? `<span class="recipe-price-tag">${escapeHtml(totalPrice)}</span>` : "";
   const badge = (planCount ? `<span class="recipe-plan-count" title="Planned ${planCount}× this month">${planCount}</span>` : "") + price;
   if (image) {
     return `<span class="recipe-catalogue-visual has-image" aria-hidden="true"><img class="recipe-catalogue-image" src="${escapeHtml(image)}" alt="" loading="lazy" data-cloud-image data-image-label="${escapeHtml(recipe.name)}" />${badge}</span>`;
@@ -2400,6 +2356,419 @@ function monthlyRecipeCounts() {
     });
   });
   return counts;
+}
+
+// ---- Recipes from other households ------------------------------------------
+// Recipes belong to one household. So others can look through them, each household
+// keeps a read-only copy in sharedRecipes/{householdId}: only its recipes, the
+// ingredients they use and its members' first names. The household document itself
+// stays private because it also holds the invite code, pantry and plans.
+// Nothing is ever added to a household until someone presses Add.
+let householdSharesRecipes = true;
+// The last copy known to be published, so an unrelated save doesn't rewrite it.
+let publishedRecipes = "";
+let publishRecipesTimer = null;
+let sharedHouseholds = [];
+let sharedRecipesStatus = "idle";
+let sharedHouseholdFilter = "";
+let openSharedRecipe = null;
+
+// Firestore doesn't keep key order, so compare with the keys sorted.
+function stableJson(value) {
+  return JSON.stringify(value, (key, item) => (item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map((name) => [name, item[name]]))
+    : item));
+}
+
+function householdLabel() {
+  const names = householdMembers.map((member) => memberName(member).trim().split(/\s+/)[0]).sort((a, b) => a.localeCompare(b));
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names;
+  const list = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} & ${shown.at(-1)}` : shown[0];
+  return `${list}'s household`.slice(0, 120);
+}
+
+function sharedRecipesPayload() {
+  const used = new Set(state.recipes.flatMap((recipe) => (recipe.ingredients || []).map((item) => item?.key).filter(Boolean)));
+  // Account ids and storage paths mean nothing outside this household.
+  const payload = {
+    householdName: householdLabel(),
+    recipes: state.recipes.map(({ authorUid, imagePath, ...recipe }) => recipe),
+    ingredients: Object.fromEntries(
+      Object.entries(state.ingredients)
+        .filter(([key]) => used.has(key))
+        .map(([key, { imagePath, ...ingredient }]) => [key, ingredient])
+    )
+  };
+  // Firestore refuses undefined values; a JSON round trip drops them.
+  return JSON.parse(JSON.stringify(payload));
+}
+
+function queueRecipePublish() {
+  clearTimeout(publishRecipesTimer);
+  publishRecipesTimer = setTimeout(() => void publishRecipes(), 1500);
+}
+
+async function publishRecipes() {
+  // The label needs the member list, which loads separately.
+  if (!canWriteCloudData() || !householdMembers.length) return;
+  const ref = cloud.doc(cloud.db, "sharedRecipes", currentHouseholdId);
+  try {
+    if (!householdSharesRecipes) {
+      if (publishedRecipes === "off") return;
+      await cloud.deleteDoc(ref);
+      publishedRecipes = "off";
+      return;
+    }
+    const payload = sharedRecipesPayload();
+    const text = stableJson(payload);
+    if (text === publishedRecipes) return;
+    // Another member's app may have published this same change already.
+    const current = await cloud.getDoc(ref);
+    if (!current.exists() || stableJson(current.data()) !== text) await cloud.setDoc(ref, payload);
+    publishedRecipes = text;
+  } catch (error) {
+    // The household's own data is saved either way; the next change tries again.
+    console.warn("Could not update the shared copy of the recipes:", error);
+  }
+}
+
+async function setRecipeSharing(enabled) {
+  if (!requireCloudWrite()) return;
+  try {
+    await cloud.updateDoc(cloud.doc(cloud.db, "households", currentHouseholdId), { shareRecipes: enabled });
+    showToast(enabled ? "Other households can see your recipes" : "Your recipes are now private");
+  } catch (error) {
+    showToast("Could not change recipe sharing", { tone: "error" });
+  }
+  syncRecipeSharingControl();
+}
+
+function syncRecipeSharingControl() {
+  document.getElementById("share-recipes").checked = householdSharesRecipes;
+}
+
+function normalizeSharedHousehold(id, data) {
+  return {
+    id,
+    name: String(data?.householdName || "Another household"),
+    recipes: (Array.isArray(data?.recipes) ? data.recipes : [])
+      .filter((recipe) => recipe?.id && recipe.name)
+      .map((recipe) => ({ ...recipe, name: String(recipe.name), ingredients: Array.isArray(recipe.ingredients) ? recipe.ingredients : [] })),
+    ingredients: normalizeIngredientCatalog(data?.ingredients)
+  };
+}
+
+// The recipe helpers (names, amounts, prices) look things up in `state`. This lends
+// them another household's recipes for one synchronous call, then puts ours back.
+function withSharedHousehold(household, read) {
+  const own = state;
+  state = { ...createSignedOutState(), recipes: household.recipes, ingredients: household.ingredients };
+  try {
+    return read();
+  } finally {
+    state = own;
+  }
+}
+
+function showSharedRecipesView() {
+  openRecipeId = null;
+  activateAppView("shared-recipes", "recipes");
+  void loadSharedRecipes();
+}
+
+async function loadSharedRecipes() {
+  if (!canWriteCloudData()) return;
+  const householdId = currentHouseholdId;
+  if (sharedRecipesStatus !== "ready") sharedRecipesStatus = "loading";
+  renderSharedRecipes();
+  try {
+    const snapshot = await cloud.getDocs(cloud.collection(cloud.db, "sharedRecipes"));
+    if (householdId !== currentHouseholdId) return;
+    sharedHouseholds = snapshot.docs
+      .filter((entry) => entry.id !== householdId)
+      .map((entry) => normalizeSharedHousehold(entry.id, entry.data()))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    sharedRecipesStatus = "ready";
+  } catch (error) {
+    if (householdId !== currentHouseholdId) return;
+    console.warn("Could not load other households' recipes:", error);
+    sharedRecipesStatus = "error";
+  }
+  renderSharedRecipes();
+}
+
+function clearSharedRecipes() {
+  clearTimeout(publishRecipesTimer);
+  publishedRecipes = "";
+  householdSharesRecipes = true;
+  sharedHouseholds = [];
+  sharedRecipesStatus = "idle";
+  sharedHouseholdFilter = "";
+  openSharedRecipe = null;
+  document.getElementById("shared-recipe-dialog").close();
+}
+
+// A recipe one household added from another is listed once, under its source.
+function isRepeatedSharedRecipe(recipe) {
+  const source = recipe.copiedFrom;
+  if (!source) return false;
+  return source.householdId === currentHouseholdId
+    || sharedHouseholds.some((household) => household.id === source.householdId && household.recipes.some((item) => item.id === source.recipeId));
+}
+
+// Our own version of a shared recipe: one added before, or the original when that
+// household took it from us.
+function ownCopyOf(household, recipe) {
+  return state.recipes.find((item) => (item.copiedFrom?.householdId === household.id && item.copiedFrom.recipeId === recipe.id)
+    || (recipe.copiedFrom?.householdId === currentHouseholdId && item.id === recipe.copiedFrom.recipeId));
+}
+
+function renderSharedRecipes() {
+  if (!document.getElementById("shared-recipes-view").classList.contains("active")) return;
+  const list = document.getElementById("shared-recipe-list");
+  const filters = document.getElementById("shared-recipe-filters");
+  const search = document.getElementById("shared-recipe-search").value.trim().toLowerCase();
+  const available = sharedHouseholds
+    .map((household) => ({ household, recipes: household.recipes.filter((recipe) => !isRepeatedSharedRecipe(recipe)) }))
+    .filter((group) => group.recipes.length);
+  if (!available.some(({ household }) => household.id === sharedHouseholdFilter)) sharedHouseholdFilter = "";
+
+  filters.hidden = available.length < 2;
+  filters.innerHTML = available
+    .map(({ household }) => `<button class="filter-chip" type="button" data-shared-household="${escapeHtml(household.id)}" aria-pressed="${sharedHouseholdFilter === household.id}">${escapeHtml(household.name)}</button>`)
+    .join("");
+  filters.querySelectorAll("[data-shared-household]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      sharedHouseholdFilter = sharedHouseholdFilter === chip.dataset.sharedHousehold ? "" : chip.dataset.sharedHousehold;
+      renderSharedRecipes();
+    });
+  });
+
+  const groups = available
+    .filter(({ household }) => !sharedHouseholdFilter || household.id === sharedHouseholdFilter)
+    .map(({ household, recipes }) => ({
+      household,
+      recipes: withSharedHousehold(household, () => recipes.filter((recipe) => !search || recipeSearchText(recipe).includes(search)))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }))
+    .filter((group) => group.recipes.length);
+
+  list.innerHTML = groups.length
+    ? groups.map(sharedHouseholdSection).join("")
+    : `<p class="empty-state">${
+        sharedRecipesStatus === "error"
+          ? "Couldn't load recipes from other households. Try again in a moment."
+          : sharedRecipesStatus !== "ready"
+            ? "Loading recipes..."
+            : available.length
+              ? "No recipes match."
+              : "No other household has shared recipes yet."
+      }</p>`;
+  setupCloudImageDiagnostics(list);
+  list.querySelectorAll("[data-shared-recipe]").forEach((button) => {
+    button.addEventListener("click", () => openSharedRecipeDialog(button.dataset.sharedFrom, button.dataset.sharedRecipe));
+  });
+}
+
+function sharedHouseholdSection({ household, recipes }) {
+  return `
+    <section class="recipe-category-group">
+      <header class="recipe-category-heading">
+        <h3>${escapeHtml(household.name)}</h3>
+        <span>${recipes.length} recipe${recipes.length === 1 ? "" : "s"}</span>
+      </header>
+      <div class="recipe-category-grid">
+        ${recipes
+          .map((recipe) => {
+            const added = Boolean(ownCopyOf(household, recipe));
+            const { visual, status } = withSharedHousehold(household, () => ({ visual: recipeCatalogueVisual(recipe), status: recipeStatusMarkup(recipe) }));
+            return `
+              <button class="recipe-catalogue-card" type="button" data-shared-from="${escapeHtml(household.id)}" data-shared-recipe="${escapeHtml(recipe.id)}">
+                ${visual}
+                <strong class="recipe-catalogue-name">${escapeHtml(recipe.name)}</strong>
+                ${added ? `<span class="recipe-status is-ready">${icon("check")} In your recipes</span>` : status}
+              </button>`;
+          })
+          .join("")}
+      </div>
+    </section>`;
+}
+
+function openSharedRecipeDialog(householdId, recipeId) {
+  const household = sharedHouseholds.find((item) => item.id === householdId);
+  const recipe = household?.recipes.find((item) => item.id === recipeId);
+  if (!recipe) return;
+  openSharedRecipe = { household, recipe };
+  const image = recipeImage(recipe);
+  const { rows, price } = withSharedHousehold(household, () => ({
+    rows: recipe.ingredients.filter(Boolean).map(recipeIngredientParts),
+    price: recipeTotalPrice(recipe)
+  }));
+  const steps = recipeSteps(recipe);
+  const body = document.getElementById("shared-recipe-body");
+  body.innerHTML = `
+    ${image ? `<div class="shared-recipe-photo"><img src="${escapeHtml(image)}" alt="" data-cloud-image data-image-label="${escapeHtml(recipe.name)}" /></div>` : ""}
+    <div>
+      <p class="eyebrow">${escapeHtml(household.name)}</p>
+      <h2 id="shared-recipe-title">${escapeHtml(recipe.name)}</h2>
+      <p class="profile-hint">${escapeHtml(recipe.category || "Recipe")} · Serves ${formatQuantity(Number(recipe.servings || 1))}${price ? ` · ${escapeHtml(price)}` : ""}</p>
+    </div>
+    ${recipe.notes ? `<p class="shared-recipe-notes">${escapeHtml(recipe.notes)}</p>` : ""}
+    <section>
+      <h3>Ingredients</h3>
+      <ul class="shared-recipe-ingredients">
+        ${rows.map((row) => `<li><span class="ingredient-checklist-amount">${escapeHtml(row.amount || "")}</span><span>${escapeHtml(row.name)}</span></li>`).join("")}
+      </ul>
+    </section>
+    <section>
+      <h3>Instructions</h3>
+      ${steps.length
+        ? `<ol class="shared-recipe-steps">${steps.map((step) => `<li>${escapeHtml(stripStepTags(step))}</li>`).join("")}</ol>`
+        : '<p class="empty-state">No instructions added yet.</p>'}
+    </section>`;
+  setupCloudImageDiagnostics(body);
+  syncSharedRecipeAddButton();
+  const dialog = document.getElementById("shared-recipe-dialog");
+  dialog.showModal();
+  body.scrollTop = 0;
+}
+
+function syncSharedRecipeAddButton() {
+  if (!openSharedRecipe) return;
+  const button = document.getElementById("add-shared-recipe");
+  const added = Boolean(ownCopyOf(openSharedRecipe.household, openSharedRecipe.recipe));
+  button.disabled = added;
+  button.innerHTML = added ? `${icon("check")} In your recipes` : "Add recipe";
+}
+
+// "2 servings" counts the ingredient's own serving size. When our version of the
+// ingredient has a different one, restate the amount so it stays the same food.
+function matchServingSize(item, theirs, ours) {
+  if ((item.measure && item.measure !== "serving") || theirs.serving === ours.serving) return item;
+  const from = parseServing(theirs.serving);
+  const to = parseServing(ours.serving);
+  if (!(from.amount > 0)) return item;
+  const quantity = Number(item.quantity || 0) * from.amount;
+  const converted = to.amount > 0 ? convertMeasurement(quantity, from.unit, to.unit) : null;
+  if (converted !== null) return { ...item, quantity: converted / to.amount, measure: "serving" };
+  return knownServingUnit(from.unit) ? { ...item, quantity, measure: from.unit } : item;
+}
+
+// Everything adding a shared recipe creates: the recipe, any recipe it is built on
+// or links to in a step (unless we have it already), and ingredients we don't have.
+// Our own ingredients are never overwritten.
+function planSharedRecipeCopy(household, recipe) {
+  const recipes = [];
+  const ingredients = {};
+  const ids = new Map();
+
+  const copy = (source) => {
+    if (ids.has(source.id)) return ids.get(source.id);
+    const existing = ownCopyOf(household, source);
+    const id = existing?.id || crypto.randomUUID();
+    // Recorded before its rows are read, so recipes that link to each other end.
+    ids.set(source.id, id);
+    if (existing) return id;
+
+    const linked = (recipeId) => {
+      const target = household.recipes.find((item) => item.id === recipeId);
+      return target ? copy(target) : "";
+    };
+    const { authorUid, imagePath, copiedFrom, instructions, ...rest } = source;
+    const rows = source.ingredients.flatMap((item) => {
+      if (isSubRecipeRow(item)) {
+        const recipeId = linked(item.recipeId);
+        return recipeId ? [{ ...item, recipeId }] : [];
+      }
+      if (!item || typeof item !== "object") return item ? [item] : [];
+      const theirs = household.ingredients[item.key];
+      if (!theirs) return [item];
+      const ours = state.ingredients[item.key];
+      if (ours) return [matchServingSize(item, theirs, ours)];
+      ingredients[item.key] = { ...theirs, imagePath: "" };
+      return [item];
+    });
+    const steps = recipeSteps(source).map((step) => step.replace(stepTagPattern, (match, target, text) => {
+      const recipeId = stepTagRecipeId(target);
+      if (!recipeId) return match;
+      const id = linked(recipeId);
+      return id ? stepTagMarkup(`${STEP_RECIPE_PREFIX}${id}`, text) : String(text ?? "").trim();
+    }));
+    recipes.push({
+      ...rest,
+      id,
+      ingredients: rows,
+      steps,
+      image: safeImageUrl(source.image),
+      imagePath: "",
+      copiedFrom: { householdId: household.id, recipeId: source.id }
+    });
+    return id;
+  };
+
+  copy(recipe);
+  return { recipes, ingredients };
+}
+
+// Our own copy of the photo, so it survives the other household deleting theirs.
+// If the download is blocked, the link to their photo still works for now.
+async function copySharedPhoto(kind, id, item) {
+  if (!/^https:\/\/firebasestorage\.googleapis\.com\//.test(item.image)) return;
+  try {
+    const response = await withTimeout(fetch(item.image, { credentials: "omit" }), 15000, "The download timed out.");
+    const blob = response.ok ? await response.blob() : null;
+    if (!blob?.type.startsWith("image/") || blob.size >= PHOTO_UPLOAD_MAX_BYTES) return;
+    const path = storagePathFor(kind, id, blob.type);
+    item.image = await uploadImageBlob(blob, path);
+    item.imagePath = path;
+  } catch (error) {
+    console.warn("Kept the link to the other household's photo:", error);
+  }
+}
+
+async function addSharedRecipe() {
+  if (!openSharedRecipe || !requireCloudWrite()) return;
+  const { household, recipe } = openSharedRecipe;
+  const householdId = currentHouseholdId;
+  const button = document.getElementById("add-shared-recipe");
+  button.disabled = true;
+  button.textContent = "Adding...";
+
+  const plan = planSharedRecipeCopy(household, recipe);
+  await Promise.all(plan.recipes.map((item) => copySharedPhoto("recipes", item.id, item)));
+  // `state` is replaced on every sync, so it is only touched once the photos are done.
+  if (householdId !== currentHouseholdId || !canWriteCloudData()) return;
+  const newKeys = Object.keys(plan.ingredients).filter((key) => !state.ingredients[key]);
+  newKeys.forEach((key) => (state.ingredients[key] = plan.ingredients[key]));
+  state.recipes.push(...plan.recipes);
+
+  if (await saveCloudState("Could not add the recipe")) {
+    const extra = plan.recipes.length - 1;
+    showToast(extra > 0 ? `Added ${recipe.name} and ${extra} recipe${extra === 1 ? "" : "s"} it uses` : `Added ${recipe.name}`);
+    // The reader may have opened another recipe while this one was saving.
+    if (openSharedRecipe?.recipe === recipe) document.getElementById("shared-recipe-dialog").close();
+  } else {
+    const added = new Set(plan.recipes.map((item) => item.id));
+    state.recipes = state.recipes.filter((item) => !added.has(item.id));
+    newKeys.forEach((key) => delete state.ingredients[key]);
+    plan.recipes.forEach((item) => item.imagePath && void deleteStoredImage(item.imagePath));
+    showToast(`Could not add ${recipe.name}`, { tone: "error" });
+  }
+  renderAll();
+  syncSharedRecipeAddButton();
+}
+
+function setupSharedRecipes() {
+  const dialog = document.getElementById("shared-recipe-dialog");
+  document.getElementById("open-shared-recipes").addEventListener("click", () => {
+    showSharedRecipesView();
+    window.scrollTo({ top: 0 });
+  });
+  document.getElementById("close-shared-recipes").addEventListener("click", () => openTabHome("recipes"));
+  document.getElementById("shared-recipe-search").addEventListener("input", renderSharedRecipes);
+  document.getElementById("add-shared-recipe").addEventListener("click", () => void addSharedRecipe());
+  document.getElementById("close-shared-recipe").addEventListener("click", () => dialog.close());
+  document.getElementById("share-recipes").addEventListener("change", (event) => void setRecipeSharing(event.target.checked));
 }
 
 // ---- Recipe scaling ---------------------------------------------------------
@@ -5402,6 +5771,7 @@ function renderAll() {
   renderPlanner();
   renderRecipes();
   renderRecipeEditor();
+  renderSharedRecipes();
   renderGroceries();
   renderIngredients();
   renderKitchenStock();
@@ -5463,6 +5833,7 @@ function setupForms() {
       steps,
       // Set from the recipe page's toggle, not the form, so editing keeps it.
       ...(existingRecipe?.leftovers ? { leftovers: true } : {}),
+      ...(existingRecipe?.copiedFrom ? { copiedFrom: existingRecipe.copiedFrom } : {}),
       ...(document.getElementById("recipe-author").value ? { authorUid: document.getElementById("recipe-author").value } : {}),
       notes: document.getElementById("recipe-notes").value.trim(),
       ...photo
@@ -7420,6 +7791,12 @@ async function leaveHousehold() {
   setAccountStatus("checking", "Leaving household", "Updating Firebase...");
 
   try {
+    // The last one out takes the shared copy down, since nobody could afterwards.
+    if (householdMembers.length === 1) {
+      clearTimeout(publishRecipesTimer);
+      await cloud.deleteDoc(cloud.doc(cloud.db, "sharedRecipes", householdId))
+        .catch((error) => console.warn("Could not remove the shared recipes:", error));
+    }
     const batch = cloud.writeBatch(cloud.db);
     Object.values(state.planners || {}).forEach((planner) => {
       if (!planner.allHouseholdMembers) {
@@ -7435,6 +7812,7 @@ async function leaveHousehold() {
     unsubscribeCloudState?.();
     unsubscribeCloudState = null;
     clearHouseholdMembers();
+    clearSharedRecipes();
     currentHouseholdId = null;
     currentInviteCode = null;
     activePlannerId = null;
@@ -7591,6 +7969,7 @@ function subscribeToMembers(householdId) {
     householdMembers = snapshot.docs.map((memberDoc) => ({ uid: memberDoc.id, ...memberDoc.data() }));
     renderHouseholdMembers();
     renderPlannerDirectory();
+    queueRecipePublish();
     // The open recipe's author line needs the members' names and photos.
     if (openRecipeId) renderRecipes();
   }, () => {
@@ -7610,7 +7989,8 @@ function clearHouseholdMembers() {
 
 function subscribeToAccessManagement() {
   const uid = cloud?.auth.currentUser?.uid;
-  const canManage = uid === ACCESS_ADMIN_UID && uid === householdOwnerUid;
+  // Tied to the admin account alone (as in firestore.rules), whichever household it is in.
+  const canManage = uid === ACCESS_ADMIN_UID;
   authEls.accessManagement.hidden = !canManage;
   document.getElementById("access-management-link").hidden = !canManage;
   if (!canManage || unsubscribeAccessRequests || unsubscribeApprovedUsers) return;
@@ -7648,7 +8028,7 @@ function renderAccessManagement() {
 
   authEls.accessRequestList.innerHTML = pending.length
     ? pending.map((request) => accessUserMarkup(request, "approve")).join("")
-    : '<p class="profile-hint">No pending requests.</p>';
+    : '<p class="profile-hint">No one is waiting. People show up here after they sign in to the app for the first time.</p>';
   authEls.approvedUserList.innerHTML = approvedUsers.length
     ? [...approvedUsers]
         .sort((a, b) => accessUserLabel(a).localeCompare(accessUserLabel(b)))
@@ -8685,6 +9065,7 @@ renderTabs();
 setupRouting();
 setupCookDialog();
 setupAddToPlan();
+setupSharedRecipes();
 setupPlannerLayout();
 setupForms();
 // Start from a true blank form so the floating Save knows what "empty" looks like.
